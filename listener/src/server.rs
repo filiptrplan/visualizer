@@ -22,6 +22,10 @@ impl Windows {
         Self { open: Arc::default(), last_seen: Arc::new(Mutex::new(Instant::now())) }
     }
 
+    pub fn has_any(&self) -> bool {
+        !self.open.lock().unwrap().is_empty()
+    }
+
     pub fn send(&self, message: String) {
         let message: Arc<str> = message.into();
         let mut open = self.open.lock().unwrap();
@@ -34,12 +38,12 @@ impl Windows {
 
     /// Lets quiet windows show they are still there, and returns how long there has been none.
     pub fn check(&self) -> Duration {
-        self.send(String::new());
+        self.send(":\n\n".into());
         self.last_seen.lock().unwrap().elapsed()
     }
 
     fn add(&self) -> Receiver<Arc<str>> {
-        let (sender, receiver) = sync_channel(20);
+        let (sender, receiver) = sync_channel(4);
         self.open.lock().unwrap().push(sender);
         receiver
     }
@@ -100,12 +104,7 @@ fn stream_to_window(mut stream: TcpStream, windows: &Windows) -> std::io::Result
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nretry: 1000\n\n")?;
     for message in windows.add() {
-        // An empty message is only a sign of life.
-        if message.is_empty() {
-            stream.write_all(b":\n\n")?;
-        } else {
-            stream.write_all(format!("data: {message}\n\n").as_bytes())?;
-        }
+        stream.write_all(message.as_bytes())?;
     }
     Ok(())
 }

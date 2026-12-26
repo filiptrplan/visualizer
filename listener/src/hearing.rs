@@ -101,8 +101,9 @@ impl Hearing {
 }
 
 impl Heard {
-    pub fn to_json(&self) -> String {
-        let mut out = format!(
+    pub fn write_json(&self, out: &mut String) {
+        let _ = write!(
+            out,
             "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"full\":{},\"build\":{},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
             self.music, self.bpm, self.sure_of_tempo, self.full, self.building, self.gain_db, self.sub, self.relief,
             self.density, self.bass, self.swell, self.melody
@@ -122,6 +123,13 @@ impl Heard {
             let _ = write!(out, "{}[\"{name}\",{ago:.2},{:.2}]", if i > 0 { "," } else { "" }, hit.strength);
         }
         out.push_str("]}");
+    }
+
+    pub fn to_sse(&self) -> String {
+        let mut out = String::with_capacity(240);
+        out.push_str("data: ");
+        self.write_json(&mut out);
+        out.push_str("\n\n");
         out
     }
 }

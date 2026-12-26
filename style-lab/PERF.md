@@ -152,6 +152,16 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - City worst start `41.50 ms → 7.80 ms` (-81%); all 83 events across all 4 worlds now start in `< 9.4 ms` at 2880×1800
   - Greek `shadow` `0.82 → 0.44 ms`, Space `shadow` `0.79 → 0.39 ms`
 
+### 9. Rust listener CPU & latency (`listener/`)
+- `spectrum.rs`: replaced 2048-pt complex FFT with a 1024-pt even/odd packed real-to-complex FFT (2× fewer butterflies, L1-resident), unrolled len=2 and len=4 stages, contiguous per-stage twiddle tables (`split_at_mut` for auto-vectorization), reused `re`/`im` buffers.
+- `levels.rs`: cached 3rd-loudest second per band (`update_loudest()` runs 1×/s instead of 100×/s, single O(N) top-3 scan with zero heap allocation or sorting).
+- `rhythm.rs`: precomputed `pair_max` once per `estimate()` and inverted `comb_score()` to a contiguous SIMD-friendly phase-vector accumulation loop without per-beat count updates; replaced `DrumWatch`'s `VecDeque` with a fixed `[f32; 150]` ring + running sum and fast-path early rejection before scanning for `top`.
+- `main.rs`, `hearing.rs`, `server.rs`: stack-allocated `[f32; HOP]` mono buffer, reusable `String` JSON formatter, single pre-framed SSE payload (`data: ...\n\n`), skip formatting when no window is connected, lowered SSE `sync_channel` buffer from 20 frames (200 ms max backlog) to 4 frames (40 ms max backlog), enabled `lto = "thin"` and `codegen-units = 1` in release profile.
+- **Offline benchmark (226.05s / 22,604 frames, median of 5 runs)**:
+  - `1464.4 ms → 464.3 ms` (**3.15× faster**, `0.0648 → 0.0205 ms/frame`, `0.65% → 0.205%` of 1 CPU core realtime).
+  - Accuracy verified: `22,603 / 22,604` (99.996%) exact character-for-character line matches against baseline output (zero BPM, hit, bass, or drop-state differences).
+
+
 
 
 
