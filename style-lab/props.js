@@ -3,9 +3,9 @@
 // on 'land' | 'sea' | 'any', face 'path' | 'camera' | 'along' | undefined (random), y lift, move(c,o,i) animates o in place.
 const DISTRICT=170,districtAt=(z,n)=>{const i=Math.floor(z/DISTRICT),pick=k=>Math.floor(random(k,301)*n);let d=pick(i);if(n>1&&d===pick(i-1))d=(d+1)%n;return d;};
 function dressLandscape(c,seaThere,{always=[],districts=[]}){
- const place=(q,key,where)=>{const reach=q.reach??210;for(let i=Math.floor((c.z-24)/q.step);i*q.step<c.z+reach;i++){const r=k=>random(i,key+k),z=(i+.8*r(1))*q.step;if(where!==undefined&&districtAt(z,districts.length)!==where)continue;if(r(2)>(q.chance??1))continue;
+ const place=(q,key,where)=>{if(where!==undefined&&c.room<.02)return;const reach=q.reach??210;for(let i=Math.floor((c.z-24)/q.step);i*q.step<c.z+reach;i++){const r=k=>random(i,key+k),z=(i+.8*r(1))*q.step;if(where!==undefined&&districtAt(z,districts.length)!==where)continue;if(r(2)>(q.chance??1))continue;
    const sea=seaThere(z);if((q.on??'land')==='land'?sea>.35:q.on==='sea'?sea<.75:false)continue;
-   for(const s of q.both?[-1,1]:[r(3)<.5?-1:1]){const u=q.both?random(i,key+20+s):r(4),x=path(z)+(q.centre?0:s*mixN(q.near,q.far,u*u*.4+u*.6)),size=mixN(q.s[0],q.s[1],r(5))*smooth(reach,reach-25,z-c.z);
+   for(const s of q.both?[-1,1]:[r(3)<.5?-1:1]){const u=q.both?random(i,key+20+s):r(4),x=path(z)+(q.centre?0:s*mixN(q.near,q.far,u*u*.4+u*.6)),size=mixN(q.s[0],q.s[1],r(5))*smooth(reach,reach-25,z-c.z)*(where===undefined?1:c.room);
     const o={x,y:q.y??0,z,s:[size,size,size],yaw:q.face==='path'?s*(1.2+.3*r(6)):q.face==='camera'?toCamera(c,x,z):q.face==='along'?slopeAt(z):r(6)*TAU,pitch:0,roll:0,ground:q.ground??(q.on==='sea'?2:1),a:i%2?c.h:c.s*.7,side:s};q.move?.(c,o,i,r);
     for(const n of Array.isArray(q.n)?[q.n[Math.floor(r(7)*q.n.length)]]:[q.n])add(n,o.x,o.y,o.z,o.s,o.yaw,o.pitch,o.roll,o.ground,o.a);}}};
  always.forEach((q,k)=>place(q,400+k*31));districts.forEach((list,d)=>list.forEach((q,k)=>place(q,1400+d*900+k*31,d)));}

@@ -18,5 +18,6 @@ const THEMES=[
   {name:'Toxic',weather:1,pal:hex('0e1a1a 060d0d 1f4a40 d8e05a 7a9a3e 3f5f3a 10282c 2f9a7a fff0a0 e0559a')},
   {name:'Red giant',weather:1,pal:hex('1e0c14 100609 5a1c2e ff7a3c b8422e 6e2433 2a0f1e a8436a ffe09a f2b84a')}]},
  ABYSS_WORLD,
+ DESERT_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
