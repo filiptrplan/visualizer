@@ -20,5 +20,6 @@ const THEMES=[
  ABYSS_WORLD,
  DESERT_WORLD,
  BODY_WORLD,
+ DREAM_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
