@@ -870,8 +870,11 @@ function evaluateFrames(track, frames, elapsed) {
     beatLatMs: beatRes.meanErrMs,
     downF1: downRes.f1,
     kickF1: kickRes?.f1 ?? NaN,
+    kickPR: kickRes ? `${kickRes.tp}/${kickRes.tp + kickRes.fp}p ${kickRes.tp}/${kickRes.tp + kickRes.fn}r` : '-',
     snareF1: snareRes?.f1 ?? NaN,
+    snarePR: snareRes ? `${snareRes.tp}/${snareRes.tp + snareRes.fp}p ${snareRes.tp}/${snareRes.tp + snareRes.fn}r` : '-',
     hatF1: hatRes?.f1 ?? NaN,
+    hatPR: hatRes ? `${hatRes.tp}/${hatRes.tp + hatRes.fp}p ${hatRes.tp}/${hatRes.tp + hatRes.fn}r` : '-',
     drumLatMs: meanEmitLatMs,
     calmFalsePerSec,
     subFalseKicks,
@@ -928,7 +931,7 @@ function realSongGroundTruth(name, scale = 1.0) {
 }
 
 function main() {
-  const onlyArg = process.argv[2];
+  const onlyArg = process.argv.slice(2).find(a => !a.startsWith('--'));
   const tracks = [
     genDnbStandard(),
     genDnbHalftime(),
@@ -1022,6 +1025,12 @@ function main() {
     `${matchedSw}/${totalSw}`.padStart(5),
     fmt(avg(r => r.rtFactor), 0, 'x').padStart(7)
   );
+  if (process.argv.includes('--detail')) {
+    console.log('\nDetail (TP/Det prec, TP/Truth rec):');
+    for (const r of results) {
+      console.log(r.name.padEnd(25), 'K:', r.kickPR.padEnd(18), 'S:', r.snarePR.padEnd(18), 'H:', r.hatPR.padEnd(18), 'Drops:', JSON.stringify(r.detDrops.map(d => [+d.start.toFixed(2), +d.end.toFixed(2)])));
+    }
+  }
   if (process.argv.includes('--json')) {
     console.log('\nJSON:', JSON.stringify(results, null, 2));
   }

@@ -92,10 +92,15 @@ fn stop_with_parent(command: &mut Command) {
 
 fn hear(mut source: impl Read, hearing: &mut Hearing, mut report: impl FnMut(Heard)) -> std::io::Result<()> {
     let mut bytes = vec![0; HOP * 2 * 4];
+    let mut left = vec![0.0f32; HOP];
+    let mut right = vec![0.0f32; HOP];
     let sample = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
     while source.read_exact(&mut bytes).is_ok() {
-        let mono: Vec<f32> = bytes.chunks_exact(8).map(|b| (sample(b) + sample(&b[4..])) / 2.).collect();
-        report(hearing.next_frame(&mono));
+        for (i, b) in bytes.chunks_exact(8).enumerate() {
+            left[i] = sample(b);
+            right[i] = sample(&b[4..]);
+        }
+        report(hearing.next_frame(&left, &right));
     }
     Ok(())
 }

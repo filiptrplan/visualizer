@@ -8,8 +8,8 @@ const REFERENCE: [f32; BANDS] = [44.5, 36., 25.5, 17.5, 12.];
 const HISTORY: usize = 8000;
 /// How far back the correction looks for the loudest moments.
 const LOUDEST_WINDOW: usize = 90;
-/// Below this (dB, all bands) there is no music.
-const SILENCE: f32 = -34.;
+/// Below this (dB, all bands) there is no music. Low enough to hear -20 dB quiet intros.
+const SILENCE: f32 = -52.;
 
 pub fn db(power: f32) -> f32 {
     10. * (power + 1e-6).log10()

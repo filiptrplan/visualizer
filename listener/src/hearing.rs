@@ -54,8 +54,8 @@ impl Hearing {
         }
     }
 
-    pub fn next_frame(&mut self, mono: &[f32]) -> Heard {
-        let frame = self.spectrum.next_frame(mono, self.levels.gain());
+    pub fn next_frame(&mut self, left: &[f32], right: &[f32]) -> Heard {
+        let frame = self.spectrum.next_frame(left, right, self.levels.gain());
         self.levels.push(&frame);
         let dt = 1. / FRAMES_PER_SECOND;
         let quiet = self.levels.seconds_quiet();
