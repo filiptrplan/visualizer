@@ -48,8 +48,6 @@ pub struct BandFrame {
     pub vocal_raw: f32,
     /// Log-energy profile across 8 sub-bands for section novelty / switch-ups.
     pub profile: [f32; NOVELTY_BANDS],
-    /// Short-term RMS of the current hop (mono).
-    pub rms: f32,
 }
 
 pub struct Spectrum {
@@ -169,7 +167,6 @@ impl Spectrum {
 
         let mut frame = BandFrame {
             stereo_width,
-            rms,
             ..BandFrame::default()
         };
 

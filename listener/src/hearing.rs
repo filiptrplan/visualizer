@@ -1,6 +1,7 @@
 //! Everything heard, put together: samples go in, one `Heard` comes out for each 10 ms.
 
 use crate::levels::Levels;
+use crate::musical::{Musical, MusicalState};
 use crate::rhythm::{BeatState, Drum, Drums, Hit, Tempo};
 use crate::sections::{relief, Sections};
 use crate::spectrum::{Spectrum, AIR, BANDS, FRAMES_PER_SECOND, LOW, MID, SUB};
@@ -11,6 +12,7 @@ pub struct Heard {
     pub bpm: f32,
     pub sure_of_tempo: bool,
     pub beat_state: BeatState,
+    pub musical: MusicalState,
     pub full: bool,
     pub building: bool,
     pub build_tension: f32,
@@ -39,6 +41,7 @@ pub struct Hearing {
     tempo: Tempo,
     drums: Drums,
     sections: Sections,
+    musical: Musical,
     heard_seconds: f32,
     bass: f32,
     swell: f32,
@@ -54,6 +57,7 @@ impl Hearing {
             tempo: Tempo::new(),
             drums: Drums::new(),
             sections: Sections::default(),
+            musical: Musical::new(),
             heard_seconds: 0.,
             bass: 0.,
             swell: 0.,
@@ -82,6 +86,7 @@ impl Hearing {
                 self.tempo.anchor_phrase(self.sections.event_delay);
             }
         }
+        let musical = self.musical.push(&frame, &self.levels, music);
         self.follow_bass_and_melody(&frame);
         let bar = self.tempo.beat_seconds() * 4.;
         Heard {
@@ -89,6 +94,7 @@ impl Hearing {
             bpm: self.tempo.bpm,
             sure_of_tempo: self.tempo.sure,
             beat_state,
+            musical,
             full: self.sections.full,
             building: self.sections.building,
             build_tension: self.sections.build_tension,
@@ -125,12 +131,14 @@ impl Hearing {
 impl Heard {
     pub fn to_json(&self) -> String {
         let bs = &self.beat_state;
+        let ms = &self.musical;
         let mut out = format!(
-            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"beatPhase\":{:.3},\"beat\":{},\"downbeat\":{},\"beatInBar\":{},\"barPhase\":{:.3},\"barCount\":{},\"phrase8\":{:.3},\"phrase16\":{:.3},\"halfTime\":{},\"full\":{},\"build\":{},\"buildTension\":{:.3},\"preDrop\":{:.3},\"dropImpact\":{:.3},\"drop\":{},\"switchUp\":{},\"novelty\":{:.3},\"energy\":{:.3},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
+            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"beatPhase\":{:.3},\"beat\":{},\"downbeat\":{},\"beatInBar\":{},\"barPhase\":{:.3},\"barCount\":{},\"phrase8\":{:.3},\"phrase16\":{:.3},\"halfTime\":{},\"full\":{},\"build\":{},\"buildTension\":{:.3},\"preDrop\":{:.3},\"dropImpact\":{:.3},\"drop\":{},\"switchUp\":{},\"novelty\":{:.3},\"energy\":{:.3},\"wobble\":{:.3},\"wobbleRate\":{:.2},\"tonalHue\":{:.3},\"key\":{},\"minor\":{},\"chordChange\":{:.3},\"pitch\":{:.3},\"vocal\":{:.3},\"width\":{:.3},\"brightness\":{:.3},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
             self.music, self.bpm, self.sure_of_tempo, bs.beat_phase, bs.beat, bs.downbeat, bs.beat_in_bar, bs.bar_phase,
             bs.bar_count, bs.phrase8, bs.phrase16, bs.half_time, self.full, self.building, self.build_tension, self.pre_drop,
-            self.drop_impact, self.drop_now, self.switch_up, self.novelty, self.energy, self.gain_db, self.sub,
-            self.relief, self.density, self.bass, self.swell, self.melody
+            self.drop_impact, self.drop_now, self.switch_up, self.novelty, self.energy, ms.wobble, ms.wobble_rate,
+            ms.tonal_hue, ms.key, ms.minor, ms.chord_change, ms.pitch, ms.vocal, ms.width, ms.brightness,
+            self.gain_db, self.sub, self.relief, self.density, self.bass, self.swell, self.melody
         );
         for (i, level) in self.bands.iter().enumerate() {
             let _ = write!(out, "{}{level:.3}", if i > 0 { "," } else { "" });

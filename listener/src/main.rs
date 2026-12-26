@@ -7,6 +7,7 @@
 
 mod hearing;
 mod levels;
+mod musical;
 mod rhythm;
 mod sections;
 mod server;
