@@ -295,7 +295,7 @@ vec3 surfaceAt(vec4 P,vec4 N,vec3 rd,float t){float m=floor(N.w);vec3 p=P.xyz,n=
  if(m>=31.&&m<=33.){vec3 k=neon(m-31.);float core=pow(abs(dot(n,rd)),1.5);return mix(k*1.15,vec3(1.05),.04+.30*core)*(.85+.55*P.w+.40*uKick)*(.94+.06*sin(uTime*60.+p.z));}
  if(m==34.){float r=.7+.5*noise(p.xz*1.1+p.y*.9);vec3 R=reflect(rd,n);c=uPal[5]*1.5*r*L+mix(skyAt(R),HAZE,.2)*(.24+.95*fr)*r+mix(uPal[1],HAZE,.35)*pow(fr,.6)*.20+LAMP*pow(max(dot(R,normalize(vec3(.1,.8,.4))),0.),24.)*.35;return c;}
  if(m==35.){float u=abs(n.x)>abs(n.z)?p.z:p.x;vec2 px=vec2(u,p.y)*4.5,q=floor(px),f=fract(px)-.5;float dotm=smoothstep(.44,.26,length(f)),y=mod(p.y,17.)/17.,h=noise(vec2(q.x*.13,q.y*.10-uTime*1.4))+.5*noise(vec2(q.x*.05+uTime*.7,q.y*.4));vec3 k=mix(mix(uPal[9],uPal[1],y),uPal[7],smoothstep(.55,.95,h));float far=smoothstep(14.,48.,t);if(P.w>.001)k=mix(uPal[1],uPal[7],smoothstep(10.,34.,p.y));return uPal[5]*.12+k*mix(dotm,.42,far)*(P.w>.001?.75:.20+.75*h*h)*(.8+.5*uKick);}
- if(m==21.)return mix(LAMP,vec3(1.),clamp(P.w,0.,1.)*.7)*1.3;if(m==18.)return mix(uPal[7],vec3(1.2),uSnare)*1.1;if(m==9.)return smog(.2)*.9+.06;if(m==16.)return LAMP*(.5+.7*P.w);if(m==13.)return HAZE*.3;
+ if(m==40.)return (smog(.1)*1.2+L*.35)*(.8+.4*uKick);if(m==21.)return mix(LAMP,vec3(1.),clamp(P.w,0.,1.)*.7)*1.3;if(m==18.)return mix(uPal[7],vec3(1.2),uSnare)*1.1;if(m==9.)return smog(.2)*.9+.06;if(m==16.)return LAMP*(.5+.7*P.w);if(m==13.)return HAZE*.3;
  // Living things are projected holograms: thin, flickering, cut by scan lines close up.
  vec3 k=mix(uPal[1],m==10.||m==21.?uPal[7]:vec3(.7,.85,1.),m==10.?.8:.25);float scan=.72+.28*noise(vec2(p.y*.5-uTime*3.,uTime*2.));return k*(.16+.75*fr+.18*max(n.y,0.))*scan*(.85+.4*uKick)+skyAt(rd)*.25;}
 void main(){vec2 f=gl_FragCoord.xy;ivec2 i=ivec2(f);vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal)),col;int w=int(max(1.,floor(uRes.y/800.)));float t=max(distance(P.xyz,uCam),.1);
@@ -507,7 +507,7 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="live.js"></script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="live.js"></script>
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
@@ -538,7 +538,7 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  // Run the active events; they fill the lists of actors, bodies and caves for this moment.
  actors=new Map();spines=[];caves=[];bigWave=null;now3={z};const seaThere=q=>cueAt(C.sea,plan.ahead?tAt(q):Math.min(time,tAt(q))),base={t:time,z,zAt,k:kick,s:snare,h:hat,b:bass,m:melody,T:tension,beat:song.beat,bar,song},shift={x:0,y:0,roll:0};
  for(const s of plan.scenes){if(time<s.from||time>s.to+2)continue;const d=SCENES[s.name],zAt=s.zAt??plan.zAt,c={...base,zAt,beat:s.beat??base.beat,bar:s.bar??base.bar,from:s.from,to:s.to,age:time-s.from,w:1-smooth(s.to,s.to+.9,time),z0:zAt(s.from),z1:zAt(s.from+s.length),v:(zAt(s.from+s.length)-zAt(s.from))/s.length,T0:time>s.to?s.tension??cueAt(C.tension,s.to-.06):tension,r:(i,k)=>random(i+s.from*3.1,k)};d.draw(c);if(d.cam){const v=d.cam(c),w=Math.min(1,c.age)*c.w;for(const k in shift)shift[k]+=(v[k]??0)*w;}}
- const ambient={...base,r:(i,k)=>random(i,k)},{scatter,bolt}=drawAccents(ambient);THEME.ambient(ambient,seaThere);const shake=bass*bass*drive;
+ const ambient={...base,r:(i,k)=>random(i,k)},{scatter,bolt}=drawAccents(ambient);THEME.ambient(ambient,seaThere);if(THEME.land)dressLandscape(ambient,seaThere,THEME.land);const shake=bass*bass*drive;
  const barrel=Math.max(0,...plan.barrels.map(b=>smooth(b.from-.9,b.from+.4,time)*(1-smooth(b.to-.6,b.to+.8,time)))),passed=plan.drops.filter(d=>d<=time),punch=passed.length?Math.exp(-(time-passed.at(-1))*1.3):0;
  const cam=[path(z)+shift.x+.16*shake*Math.sin(time*61),shift.y+.22*shake*Math.sin(time*53)+9.6+.8*Math.sin(time*.23)*(1-barrel)+2.2*barrel+1.6*waves*(1-barrel)*Math.sin(time*.6),z];
  const fwd=norm(sub([path(z+34),cam[1]+2.4-1.5*barrel,z+34],cam)),roll=(path(z+30)-path(z))*-.012+waves*.05*Math.sin(time*1.1)+barrel*.10*Math.sin(time*.9)+shift.roll+.010*shake*Math.sin(time*47),right=norm(cross([Math.sin(-roll),Math.cos(roll),0],fwd)),up=cross(fwd,right);

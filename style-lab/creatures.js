@@ -1,5 +1,5 @@
 // 3D models for the events. Material numbers are listed next to the shaders in world.html.
-const M={white:8,ink:9,red:10,wood:12,roof:14,cave:15,lantern:16,scale:17,eye:18,bamboo:20,fire:21,bone:22,leaf:6,trunk:5,rock:15};
+const M={white:8,ink:9,red:10,wood:12,roof:14,cave:15,lantern:16,scale:17,eye:18,bamboo:20,fire:21,bone:22,leaf:6,trunk:5,rock:15,beam:40};
 // Models are built the first time they are needed. Those of a world are built when it opens, the rest whenever the page is idle.
 const modelsToBuild=new Map();let modelWorld='shared';
 const build=(name,fn)=>{const world=modelWorld;Object.defineProperty(meshes,name,{configurable:true,enumerable:true,get(){modelsToBuild.delete(name);const b=new Builder();fn(b);const mesh=b.done();Object.defineProperty(meshes,name,{value:mesh,writable:true,configurable:true,enumerable:true});return mesh;}});modelsToBuild.set(name,world);};
