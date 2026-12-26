@@ -52,7 +52,8 @@ class Journey {
     const here = this.flight.distance.last; let last = this.waveSpots.at(-1);
     while (!last || last.z < here + 500) { const i = last ? last.i + 1 : 0; last = { z: last ? last.z + waveStep(last.i) : 60, i }; this.waveSpots.push(last); rebuild = true; }
     if (!rebuild) return; this.waveSpots = this.waveSpots.filter(w => w.z > here - 150); this.waves = [];
-    for (const { z, i } of this.waveSpots) placeWave(this.waves, z, i, this.barrels.some(b => z > this.zAt(b.from - 3.2) && z < this.zAt(b.to + 3.2)));
+    const spans = this.barrels.map(b => [this.zAt(b.from - 3.2), this.zAt(b.to + 3.2)]);
+    for (const { z, i } of this.waveSpots) placeWave(this.waves, z, i, spans.some(([a, b]) => z > a && z < b));
     for (const b of this.barrels) placeBarrel(this.waves, b, b.scene.zAt);
   }
   step(heard) {
@@ -85,7 +86,8 @@ function takeHeard(heard) {
   // Small tempo corrections are left out, since many things sway in time with the beat.
   const beat = 60 / heard.bpm; if (heard.sure && Math.abs(beat / song.beat - 1) > .012) { song.beat = beat; song.bar = 4 * beat; }
   for (const [kind, ago, strength] of heard.hits) { const time = Math.max(0, ears.time - ago);
-    if (kind !== 'accents') song[kind].push({ time, strength }); else if (time - (song.surprises.at(-1)?.time ?? -9) > PACE.surpriseGap) song.surprises.push({ time, strength }); }
+    if (kind !== 'accents') { const list = song[kind]; list.push({ time, strength }); if (list.length > 512) list.splice(0, list.length - 256); }
+    else if (time - (song.surprises.at(-1)?.time ?? -9) > PACE.surpriseGap) { song.surprises.push({ time, strength }); if (song.surprises.length > 128) song.surprises.splice(0, song.surprises.length - 64); } }
 }
 // Moves the world on. Without music it glides to a halt, and picks up again when the music does.
 function advanceLive(plan, seconds) {
