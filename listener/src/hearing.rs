@@ -1,7 +1,7 @@
 //! Everything heard, put together: samples go in, one `Heard` comes out for each 10 ms.
 
 use crate::levels::Levels;
-use crate::rhythm::{Drum, Drums, Hit, Tempo};
+use crate::rhythm::{BeatState, Drum, Drums, Hit, Tempo};
 use crate::sections::{relief, Sections};
 use crate::spectrum::{Spectrum, AIR, BANDS, FRAMES_PER_SECOND, LOW, MID, SUB};
 use std::fmt::Write;
@@ -10,6 +10,7 @@ pub struct Heard {
     pub music: bool,
     pub bpm: f32,
     pub sure_of_tempo: bool,
+    pub beat_state: BeatState,
     pub full: bool,
     pub building: bool,
     pub gain_db: f32,
@@ -62,10 +63,13 @@ impl Hearing {
         let music = self.heard_seconds > 0. && quiet < 1.5 || quiet == 0.;
         // Silence teaches nothing, so everything holds still until the music returns.
         let mut hits = Vec::new();
+        let mut beat_state = self.tempo.state;
+        beat_state.beat = false;
+        beat_state.downbeat = false;
         if music {
             self.heard_seconds += dt;
-            self.tempo.push(&frame);
             hits = self.drums.push(&frame);
+            beat_state = self.tempo.push(&frame, &hits);
             self.sections.update(&self.levels, self.tempo.beat_seconds(), self.heard_seconds, dt);
         }
         self.follow_bass_and_melody(&frame);
@@ -74,6 +78,7 @@ impl Hearing {
             music,
             bpm: self.tempo.bpm,
             sure_of_tempo: self.tempo.sure,
+            beat_state,
             full: self.sections.full,
             building: self.sections.building,
             gain_db: self.levels.gain_db(),
@@ -102,10 +107,12 @@ impl Hearing {
 
 impl Heard {
     pub fn to_json(&self) -> String {
+        let bs = &self.beat_state;
         let mut out = format!(
-            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"full\":{},\"build\":{},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
-            self.music, self.bpm, self.sure_of_tempo, self.full, self.building, self.gain_db, self.sub, self.relief,
-            self.density, self.bass, self.swell, self.melody
+            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"beatPhase\":{:.3},\"beat\":{},\"downbeat\":{},\"beatInBar\":{},\"barPhase\":{:.3},\"barCount\":{},\"phrase8\":{:.3},\"phrase16\":{:.3},\"halfTime\":{},\"full\":{},\"build\":{},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
+            self.music, self.bpm, self.sure_of_tempo, bs.beat_phase, bs.beat, bs.downbeat, bs.beat_in_bar, bs.bar_phase,
+            bs.bar_count, bs.phrase8, bs.phrase16, bs.half_time, self.full, self.building, self.gain_db, self.sub,
+            self.relief, self.density, self.bass, self.swell, self.melody
         );
         for (i, level) in self.bands.iter().enumerate() {
             let _ = write!(out, "{}{level:.3}", if i > 0 { "," } else { "" });
