@@ -37,10 +37,13 @@ float moonHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoot
 float height(vec2 p,int oct){
  if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);
  float d=abs(p.x-path(p.y)),valley=smoothstep(6.,62.,d),sea,e;vec2 wd=worldAt(p.y);sea=wd.r;e=wd.g;
- vec2 q=p*.0135; float a=.55,s=0.,w=1.;
- if(sea<.999)for(int i=0;i<oct;i++){float n=1.-abs(2.*noise(q)-1.);n*=n;s+=a*n*w;w=clamp(n*1.6,0.,1.);q=mat2(1.6,1.2,-1.2,1.6)*q+7.3;a*=.48;}
- float land=valley*s*(28.+62.*e)+(noise(p*.045)-.52)*5.*(1.-valley*.5)+(oct>4?pow(noise(p*.21+9.),3.)*2.2+(noise(p*.55)-.5)*.4:.5);
- float isle=-7.+smoothstep(40.,75.,d)*46.*smoothstep(.68,1.,noise(p*.027+3.))+(noise(p*.2)-.5)*2.;
+ float land=0.,isle=0.;
+ if(sea<.999){
+  float s=0.;
+  if(valley>0.){vec2 q=p*.0135;float a=.55,w=1.;for(int i=0;i<oct;i++){float n=1.-abs(2.*noise(q)-1.);n*=n;s+=a*n*w;w=clamp(n*1.6,0.,1.);q=mat2(1.6,1.2,-1.2,1.6)*q+7.3;a*=.48;}}
+  float n21=oct>4?noise(p*.21+9.):0.;
+  land=valley*s*(28.+62.*e)+(noise(p*.045)-.52)*5.*(1.-valley*.5)+(oct>4?n21*n21*n21*2.2+(noise(p*.55)-.5)*.4:.5);}
+ if(sea>.001)isle=-7.+smoothstep(40.,75.,d)*46.*smoothstep(.68,1.,noise(p*.027+3.))+(noise(p*.2)-.5)*2.;
  return mix(land,isle,sea)+ripple(p);}
 float swell(vec2 p){float base=ripple(p)*.8-uDrain*9.5;float s=mix(.12,1.,seaAt(p.y))*uSwell;return base+s*(.55*sin(p.y*.16+p.x*.07+uTime*1.3)+.4*sin(p.x*.23-p.y*.05+uTime*1.7)+.7*(noise(p*.11+uTime*.25)-.5));}
 </script>
@@ -57,13 +60,39 @@ void main(){vec3 p=vec3(0),n=vec3(0,1,0);float m=0.,par=0.;place(p,n,m,par);vPos
 in vec3 vPos,vNor; in float vMat,vPar; layout(location=0) out vec4 gPos; layout(location=1) out vec4 gNor;
 #ifdef GROUND
 uniform vec4 uHole; uniform bool uSea,uShadowPass;
+vec3 noiseD(vec2 x){vec2 i=floor(x),f=x-i,u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);vec4 c=texelFetch(uNoise,ivec2(i)&255,0);float k0=c.x,k1=c.y-c.x,k2=c.z-c.x,k3=c.x-c.y-c.z+c.w;return vec3(k0+k1*u.x+k2*u.y+k3*u.x*u.y,(k1+k3*u.y)*du.x,(k2+k3*u.x)*du.y);}
+vec2 ssD(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return vec2(t*t*(3.-2.*t),6.*t*(1.-t)/(b-a));}
+vec2 rippleGrad(vec2 p){if(uBass<1e-5)return vec2(0.);vec2 dp=p-uCam.xz;float d=length(dp);if(d<3.)return vec2(0.);vec2 ss=ssD(3.,24.,d);float ex=exp(-d*.011),ang=d*.30+uRoll,s=sin(ang),c=cos(ang);return(uBass*1.7*ex*((.30*c-.011*s)*ss.x+s*ss.y)/d)*dp;}
+vec2 heightGrad(vec2 p,int oct){
+ float x=max(p.y/4.,0.),fi=floor(x);vec2 w0=texelFetch(uStrip,ivec2(int(fi)&2047,0),0).rg,w1=texelFetch(uStrip,ivec2((int(fi)+1)&2047,0),0).rg;
+ vec2 wd=mix(w0,w1,x-fi),dwd=p.y>0.?(w1-w0)*.25:vec2(0.);
+ float dx=p.x-path(p.y),d=abs(dx),sgn=dx>=0.?1.:-1.,pd=.182*cos(p.y*.013)+.248*cos(p.y*.031);vec2 dd=vec2(sgn,-sgn*pd);
+ if(uTheme==2){vec2 sc=ssD(11.2,11.5,d),sf=ssD(.3,.8,wd.r);float curb=.35+.35*sc.x;return(.35*sc.y*dd)*(1.-sf.x)+(-3.-curb)*vec2(0.,sf.y*dwd.r)+rippleGrad(p)*.6;}
+ if(uTheme==3){vec2 sv=ssD(8.,70.,d);float v=sv.x;vec2 dv=sv.y*dd;vec3 n1=noiseD(p*.017),n2=noiseD(p*.031+5.),n3=noiseD(p*.06);
+  float amp=38.+60.*wd.g,P=n1.x*n2.x*amp;vec2 dP=(n1.yz*.017)*n2.x*amp+n1.x*(n2.yz*.031)*amp+vec2(0.,n1.x*n2.x*60.*dwd.g);
+  float h=v*P+(n3.x-.5)*3.;vec2 dh=dv*P+v*dP+n3.yz*.18;
+  for(int k=0;k<2;k++){float s=k==0?52.:19.;vec2 c=floor(p/s),o=vec2(hash(ivec2(c)+40*k),hash(ivec2(c)+91+k));float R=s*(.16+.17*hash(ivec2(c)+7));vec2 dp=p-(c+.33+.34*o)*s;float len=length(dp),q=len/R;
+   float f=q<1.?.30*(q*q-1.)+.10:.10*exp(-(q-1.)*5.),dfdq=q<1.?.60*q:-.50*exp(-(q-1.)*5.);vec2 g=len>1e-5?(dfdq/len)*dp:vec2(0.);
+   if(k==0){float wt=mix(.35,1.,v);h+=R*f*wt;dh+=wt*g+R*f*(.65*dv);}else{h+=R*f;dh+=g;}}
+  vec2 sf=ssD(.3,.95,wd.r);return dh*(1.-sf.x)+(-95.-h)*vec2(0.,sf.y*dwd.r)+rippleGrad(p);}
+ float sea=wd.r,e=wd.g,land=0.,isle=0.;vec2 dland=vec2(0.),disle=vec2(0.);
+ if(sea<.999||dwd.r!=0.){vec2 sv=ssD(6.,62.,d);float valley=sv.x;vec2 dvalley=sv.y*dd;float s=0.;vec2 ds=vec2(0.);
+  if(valley>0.){vec2 q=p*.0135,dw=vec2(0.);mat2 J=mat2(.0135,0.,0.,.0135),M=mat2(1.6,1.2,-1.2,1.6);float a=.55,w=1.;
+   for(int i=0;i<oct;i++){vec3 nd=noiseD(q);float r=2.*nd.x-1.,u=1.-abs(r),n=u*u;vec2 dn=(-4.*u*(r>=0.?1.:-1.))*(nd.yz*J);
+    s+=a*n*w;ds+=a*(dn*w+n*dw);float nw=n*1.6;dw=nw>0.&&nw<1.?dn*1.6:vec2(0.);w=clamp(nw,0.,1.);q=M*q+7.3;J=M*J;a*=.48;}}
+  vec3 n045=noiseD(p*.045);float amp=28.+62.*e;
+  land=valley*s*amp+(n045.x-.52)*5.*(1.-valley*.5);
+  dland=dvalley*(s*amp)+valley*(ds*amp+vec2(0.,s*62.*dwd.g))+n045.yz*(.225*(1.-valley*.5))-((n045.x-.52)*2.5)*dvalley;
+  if(oct>4){vec3 n21=noiseD(p*.21+9.),n55=noiseD(p*.55);land+=n21.x*n21.x*n21.x*2.2+(n55.x-.5)*.4;dland+=(1.386*n21.x*n21.x)*n21.yz+.22*n55.yz;}else land+=.5;}
+ if(sea>.001||dwd.r!=0.){vec2 sid=ssD(40.,75.,d);vec3 n027=noiseD(p*.027+3.),n20=noiseD(p*.2);vec2 sin0=ssD(.68,1.,n027.x);
+  isle=-7.+sid.x*46.*sin0.x+(n20.x-.5)*2.;disle=46.*(sid.y*dd*sin0.x+sid.x*sin0.y*n027.yz*.027)+n20.yz*.4;}
+ return dland*(1.-sea)+disle*sea+(isle-land)*vec2(0.,dwd.r)+rippleGrad(p);}
 #endif
 void main(){vec3 n=vNor;
 #ifdef GROUND
  if(uTheme==3&&vPos.y<-45.)discard;
  if(all(greaterThan(vPos.xz,uHole.xy))&&all(lessThan(vPos.xz,uHole.zw)))discard;
- if(!uShadowPass&&!uSea){float t=distance(vPos,uCam),e=max(.07,.0024*t);int o=t>150.?5:7;vec2 p=vPos.xz;
-  n=vec3(height(p-vec2(e,0),o)-height(p+vec2(e,0),o),2.*e,height(p-vec2(0,e),o)-height(p+vec2(0,e),o));}
+ if(!uShadowPass&&!uSea){float t=distance(vPos,uCam);int o=t>150.?5:7;vec2 g=heightGrad(vPos.xz,o);n=vec3(-g.x,1.,-g.y);}
 #endif
  n=normalize(n);gPos=vec4(vPos,vPar);gNor=vec4(n,vMat+.004);}
 </script>

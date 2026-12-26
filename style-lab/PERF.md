@@ -55,3 +55,17 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
 ---
 
 ## Optimization Log
+
+### 1. Analytic terrain normals (`heightGrad`) + `sea`/`valley` short-circuiting (`world.html`)
+- Replaced 4× central-difference `height()` evaluations per ground pixel in `fsGeo` with exact analytic derivatives (`noiseD`, `ssD`, `rippleGrad`, `heightGrad`).
+- Short-circuited unused `land`/`isle` branches when `sea` is 0 or 1, and skipped the 7-octave ridge loop on the flat center path (`valley == 0`), in both `height()` and `heightGrad()`.
+- Visual check: SSIM 0.9956 (PSNR 42.3 dB) Japan, SSIM 0.9955 (PSNR 44.1 dB) Greek — visually indistinguishable.
+- **Scale 1.0 (uncontended)**:
+  - Japan med GPU: `6.66 → 5.00 ms` (-25%), `gbuffer` `4.11 → 2.57 ms`; `worldRoll` `9.04 → 5.83 ms`
+  - Greek med GPU: `6.14 → 4.59 ms` (-25%), `gbuffer` `3.86 → 2.24 ms`; `underworld` `8.49 → 5.50 ms`
+  - Space `ringWorld` GPU: `5.04 → 4.09 ms` (-19%), `gbuffer` `2.33 → 1.42 ms`
+- **Scale 1.5 (uncontended)**:
+  - Japan med GPU: `12.03 → 8.31 ms` (-31%), `gbuffer` `8.19 → 4.81 ms`; `worldRoll` `17.15 → 11.17 ms` (-35%)
+  - Greek med GPU: `11.45 → 8.00 ms` (-30%), `gbuffer` `7.87 → 4.56 ms`; `underworld` `16.24 → 10.44 ms` (-36%)
+  - Space `ringWorld` GPU: `9.10 → 6.89 ms` (-24%), `gbuffer` `4.76 → 2.97 ms`
+
