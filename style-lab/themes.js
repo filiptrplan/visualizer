@@ -19,5 +19,6 @@ const THEMES=[
   {name:'Red giant',weather:1,pal:hex('1e0c14 100609 5a1c2e ff7a3c b8422e 6e2433 2a0f1e a8436a ffe09a f2b84a')}]},
  ABYSS_WORLD,
  DESERT_WORLD,
+ BODY_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
