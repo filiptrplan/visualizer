@@ -22,5 +22,6 @@ const THEMES=[
  BODY_WORLD,
  DREAM_WORLD,
  NORSE_WORLD,
+ JUNGLE_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
