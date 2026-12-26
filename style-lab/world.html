@@ -49,8 +49,11 @@ float bodyHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoot
 // Steps of whole blocks, like a game map.
 float blockHeight(vec2 p){p=(floor(p/3.2)+.5)*3.2;float d=abs(p.x-path(p.y)),sea=worldAt(p.y).r,h=1.4+smoothstep(7.,55.,d)*(3.+52.*noise(p*.021)*noise(p*.055+4.))+(noise(p*.09)-.5)*3.;return floor(mix(h,-5.+smoothstep(26.,70.,d)*30.*noise(p*.03),sea)/1.6)*1.6;}
 float dreamHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),h=smoothstep(26.,90.,d)*pow(noise(p*.012+5.),2.)*(26.+60.*wd.g);return mix(h,-3.+h*.6,smoothstep(.3,.85,wd.r))+ripple(p)*.9;}
+// Square columns, each one a level meter that rises with its own part of the music.
+float soundHeight(vec2 p){ivec2 cell=ivec2(floor(p/4.8));vec2 q=(vec2(cell)+.5)*4.8;float d=abs(q.x-path(q.y)),h=hash(cell+77),lvl=h<.33?uKick:h<.6?uSnare:h<.8?uBass:uHat,far=smoothstep(8.5,48.,d);
+ float land=.35+far*(1.5+30.*noise(q*.034)*noise(q*.019+4.)*1.7+9.*h)*(.78+.40*lvl),sea=-5.+smoothstep(26.,60.,d)*(12.+16.*h)*(.8+.4*lvl);return mix(land,sea,smoothstep(.35,.65,worldAt(q.y).r));}
 float height(vec2 p,int oct){
- if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);if(uTheme==4)return abyssHeight(p);if(uTheme==5)return desertHeight(p);if(uTheme==6)return bodyHeight(p);if(uTheme==7)return dreamHeight(p);if(uTheme==8)return blockHeight(p);
+ if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);if(uTheme==4)return abyssHeight(p);if(uTheme==5)return desertHeight(p);if(uTheme==6)return bodyHeight(p);if(uTheme==7)return dreamHeight(p);if(uTheme==8)return blockHeight(p);if(uTheme==9)return soundHeight(p);
  float d=abs(p.x-path(p.y)),valley=smoothstep(6.,62.,d),sea,e;vec2 wd=worldAt(p.y);sea=wd.r;e=wd.g;
  float land=0.,isle=0.;
  if(sea<.999){
@@ -643,7 +646,7 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="arcade.js"></script><script src="live.js"></script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="arcade.js"></script><script src="sound.js"></script><script src="live.js"></script>
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
