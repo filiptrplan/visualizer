@@ -440,10 +440,10 @@ impl Sections {
             let turnaround_slam = self.turnaround_armed > 0.18 && turnaround_jump > 4.0 && fast_sub > self.drop_sub - 4.5;
 
             // Switch-up detection: only fire while sub and full energy are actually slamming (never on a turnaround dip!).
-            let drum_surge = drum_rate > self.drum_rate_slow * 1.25 && drum_rate > 2.5;
-            let spectral_shift = (raw_novelty > 0.18 && (top_jump > 1.5 || drum_surge))
-                || raw_novelty > 0.34;
-            if self.since_switch > bar * 6.5
+            let drum_surge = drum_rate > self.drum_rate_slow * 1.28 && drum_rate > 2.8;
+            let spectral_shift = (raw_novelty > 0.24 && (top_jump > 1.8 || drum_surge))
+                || raw_novelty > 0.38;
+            if self.since_switch > bar * 7.5
                 && self.novelty_peak_cool <= 0.0
                 && (turnaround_slam || spectral_shift)
                 && fast_full > self.drop_full - 2.8
@@ -454,7 +454,7 @@ impl Sections {
                 self.drop_impact = 0.85;
                 self.since_switch = 0.0;
                 self.turnaround_armed = 0.0;
-                self.novelty_peak_cool = bar * 6.0;
+                self.novelty_peak_cool = bar * 7.5;
             }
 
             // Exit drop when energy genuinely drops into a breakdown/outro (after steady baseline is learned).
