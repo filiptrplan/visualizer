@@ -46,9 +46,11 @@ float desertHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smo
 // Body: swollen tissue with soft folds that rises into walls on both sides.
 float bodyHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoothstep(7.,60.,d);vec2 q=p*.09+1.5*vec2(noise(p*.03),noise(p*.03+9.));float lump=noise(q)*.65+noise(q*2.1)*.35,fold=1.-abs(2.*noise(p*.045+3.)-1.);return mix(v*v*(30.+30.*wd.g)+v*fold*9.+lump*4.*(.35+v)-1.,-4.+v*v*34.+v*lump*5.,wd.r)+ripple(p)*1.3;}
 // Dream: a polished plain with a few smooth hills.
+// Steps of whole blocks, like a game map.
+float blockHeight(vec2 p){p=(floor(p/3.2)+.5)*3.2;float d=abs(p.x-path(p.y)),sea=worldAt(p.y).r,h=1.4+smoothstep(7.,55.,d)*(3.+52.*noise(p*.021)*noise(p*.055+4.))+(noise(p*.09)-.5)*3.;return floor(mix(h,-5.+smoothstep(26.,70.,d)*30.*noise(p*.03),sea)/1.6)*1.6;}
 float dreamHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),h=smoothstep(26.,90.,d)*pow(noise(p*.012+5.),2.)*(26.+60.*wd.g);return mix(h,-3.+h*.6,smoothstep(.3,.85,wd.r))+ripple(p)*.9;}
 float height(vec2 p,int oct){
- if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);if(uTheme==4)return abyssHeight(p);if(uTheme==5)return desertHeight(p);if(uTheme==6)return bodyHeight(p);if(uTheme==7)return dreamHeight(p);
+ if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);if(uTheme==4)return abyssHeight(p);if(uTheme==5)return desertHeight(p);if(uTheme==6)return bodyHeight(p);if(uTheme==7)return dreamHeight(p);if(uTheme==8)return blockHeight(p);
  float d=abs(p.x-path(p.y)),valley=smoothstep(6.,62.,d),sea,e;vec2 wd=worldAt(p.y);sea=wd.r;e=wd.g;
  float land=0.,isle=0.;
  if(sea<.999){
@@ -450,7 +452,21 @@ vec3 sheet(vec2 u,vec2 sh){return textureLod(uSheet,u+sh,0.).rgb;}
 vec3 sheet(vec2 u,vec2 sh){vec3 c=texture(uSheet,u+sh).rgb;float a=texture(uSheet,u).a;return mix(c,uPal[1],a*.93);}
 #endif
 float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
-void main(){vec2 u=gl_FragCoord.xy/uOut,p=1./uRes,sh=uShift/uRes;vec2 f=u*vec2(uOut.x/uOut.y,1.)*900.;
+#if STYLE==5
+// Big pixels with few colours, and the score on top. Digits are 3 by 5 dots packed into an int.
+const int DIGIT[10]=int[10](31599,9362,29671,29647,23497,31183,31215,29257,31727,31695);
+float digit(ivec2 q,int n){return q.x<0||q.x>2||q.y<0||q.y>4?0.:float(DIGIT[n]>>(q.y*3+2-q.x)&1);}
+#endif
+void main(){vec2 u=gl_FragCoord.xy/uOut,p=1./uRes,sh=uShift/uRes;
+#if STYLE==5
+ {float cell=max(2.,floor(uOut.y/252.+.5));ivec2 px=ivec2(gl_FragCoord.xy/cell),size=ivec2(uOut/cell);if(uKick>.75)px.x+=0;vec2 at=(vec2(px)+.5)*cell/uOut,o=cell*.25/uOut;
+  vec3 c=.25*(textureLod(uSheet,at+o,0.).rgb+textureLod(uSheet,at-o,0.).rgb+textureLod(uSheet,at+vec2(o.x,-o.y),0.).rgb+textureLod(uSheet,at+vec2(-o.x,o.y),0.).rgb)+max(texture(uBloom,at).rgb-.55,0.)*.5;
+  const int B[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);float d=(float(B[(px.y&3)*4+(px.x&3)])+.5)/16.-.5;c=floor(c*9.+d*.85+.5)/9.;
+  ivec2 q=px-ivec2(8,size.y-15);int score=int(uTime*10.)*10,div=100000;float on=0.,back=0.;for(int k=0;k<6;k++){ivec2 g=q-ivec2(k*4,0);on=max(on,digit(g,score/div%10));back=max(back,digit(g+ivec2(-1,1),score/div%10));div/=10;}
+  ivec2 e=px-ivec2(size.x-70,size.y-15);if(e.x>=-1&&e.x<=60&&e.y>=-1&&e.y<=5){bool rim=e.x<0||e.x>59||e.y<0||e.y>4;c=rim?vec3(1.):float(e.x)<60.*clamp(.15+uBass*.6+uKick*.35,0.,1.)&&e.x%4!=3?mix(vec3(.3,.9,.35),vec3(1.,.3,.25),smoothstep(25.,55.,float(e.x))):vec3(.08);}
+  c=mix(mix(c,vec3(.05),back),vec3(1.),on);outColor=vec4(c,1.);return;}
+#endif
+ vec2 f=u*vec2(uOut.x/uOut.y,1.)*900.;
  vec3 m=sheet(u,sh);float a=lum(sheet(u+vec2(-p.x,-p.y)*.5,sh)),b=lum(sheet(u+vec2(p.x,-p.y)*.5,sh)),c0=lum(sheet(u+vec2(-p.x,p.y)*.5,sh)),d=lum(sheet(u+p*.5,sh)),l=lum(m);
  float mn=min(l,min(min(a,b),min(c0,d))),mx=max(l,max(max(a,b),max(c0,d)));vec3 c=m;
  if(mx-mn>.004){vec2 dir=vec2(-((a+b)-(c0+d)),(a+c0)-(b+d));
@@ -627,7 +643,7 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="live.js"></script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="arcade.js"></script><script src="live.js"></script>
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
@@ -653,7 +669,7 @@ programs.tower=geometryProgram(['vsProp'],'#define KIND 9\n');programs.petal=geo
 const shadings=[],compiling=[],shadeSource=i=>{const own=THEMES[i].shader;if(own)return text('common')+text('shade')+own;const[ids,def='']=[[['shade','shadeInk']],[['shade','shadeInk'],'#define GREEK\n'],[['shade','shadeCity']],[['shade','shadeSpace']]][i];return text('common')+def+ids.map(text).join('');};
 const startShading=i=>compiling[i]??=startProgram(FULL,shadeSource(i)),shadingFor=i=>shadings[i]??=finishProgram(startShading(i));
 function warmShadings(){if(!parallelCompile)return;const i=THEMES.findIndex((_,k)=>!shadings[k]);if(i<0)return;const{p}=startShading(i);if(gl.getProgramParameter(p,parallelCompile.COMPLETION_STATUS_KHR))shadingFor(i);setTimeout(warmShadings,60);}
-const citySkyProg=screenProgram(['citySkyFS']),citySSR=screenProgram(['shade','shadeCitySSR']),cityComp=screenProgram(['shade','shadeCityComp']),bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3,4].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
+const citySkyProg=screenProgram(['citySkyFS']),citySSR=screenProgram(['shade','shadeCitySSR']),cityComp=screenProgram(['shade','shadeCityComp']),bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3,4,5].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
 // ---------- targets ----------
 const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),sheet2Fbo=gl.createFramebuffer(),ssrFbo=gl.createFramebuffer(),skyFbo=gl.createFramebuffer(),bloomFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),sheet2Tex=gl.createTexture(),ssrTex=gl.createTexture(),skyTex=gl.createTexture(),bloomTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
 let ceiling=9,scale=1,W=0,H=0,HW=0,HH=0,BW=0,BH=0;
@@ -678,7 +694,7 @@ function warmupPipelines(){if(warmedUp)return;warmedUp=true;gl.viewport(0,0,2,2)
  for(const k in programs){const pg=programs[k];gl.useProgram(pg.program);if(pg.loc.uRes)gl.uniform2f(pg.loc.uRes,W,H);if(k==='spine')gl.uniform1i(pg.at('uCountS'),2);if(k==='claw')gl.uniform1f(pg.at('uCount'),1);
   const m=k==='ground'?ground:k==='wave'||k==='cave'?waveMesh:k==='claw'?meshes.claw:k==='foam'?meshes.bead:k==='spine'?meshes.dragonBody:k==='petal'?meshes.petal:meshes.sphere;gl.bindVertexArray(m.vao);gl.drawElementsInstanced(gl.TRIANGLES,3,gl.UNSIGNED_INT,0,1);}
  gl.bindVertexArray(emptyVao);
- for(const[pg,fbo]of[[citySkyProg,skyFbo],[shadingFor(theme),sheetFbo],[citySSR,ssrFbo],[cityComp,sheetFbo],[bloomProg,bloomFbo],[printings[0],null],[printings[1],null],[printings[2],null],[printings[3],null],[printings[4],null]]){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.useProgram(pg.program);if(pg.loc.uRes)gl.uniform2f(pg.loc.uRes,W,H);if(pg.loc.uOut)gl.uniform2f(pg.loc.uOut,2,2);gl.drawArrays(gl.TRIANGLES,0,3);}
+ for(const[pg,fbo]of[[citySkyProg,skyFbo],[shadingFor(theme),sheetFbo],[citySSR,ssrFbo],[cityComp,sheetFbo],[bloomProg,bloomFbo],[printings[0],null],[printings[1],null],[printings[2],null],[printings[3],null],[printings[4],null],[printings[5],null]]){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.useProgram(pg.program);if(pg.loc.uRes)gl.uniform2f(pg.loc.uRes,W,H);if(pg.loc.uOut)gl.uniform2f(pg.loc.uOut,2,2);gl.drawArrays(gl.TRIANGLES,0,3);}
  gl.bindVertexArray(null);}
 // Follows the tonal centre slowly around the circle, and gives a small angle either way.
 const drift={x:1,y:0,at:0};function hueDrift(time){const a=(song.tonalHue?song.signal(song.tonalHue,time):0)*Math.PI*2,k=Math.min(1,Math.abs(time-drift.at)*2.2);drift.at=time;drift.x+=(Math.cos(a)-drift.x)*k;drift.y+=(Math.sin(a)-drift.y)*k;return .22*drift.y;}
