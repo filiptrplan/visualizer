@@ -69,3 +69,16 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - Greek med GPU: `11.45 → 8.00 ms` (-30%), `gbuffer` `7.87 → 4.56 ms`; `underworld` `16.24 → 10.44 ms` (-36%)
   - Space `ringWorld` GPU: `9.10 → 6.89 ms` (-24%), `gbuffer` `4.76 → 2.97 ms`
 
+### 2. Skip unused shadow pass + `shadeCity` & `stampMask` fast-paths (`world.html`)
+- Skip rendering the 2048x2048 shadow pass when `shadings[theme].at('uShadow')` is `null` (Cyberpunk City never samples `uShadow`, and this stays automatic for future themes).
+- Added `stampMask()` early-out when `uStamp[b] <= 0` or `>= 0.83` (skips full-screen `noise()` during 95%+ of the song across all 4 worlds).
+- In `shadeCity`: moved `lightAt()` inside `m == 30`/`m == 34` (skips it on neon tubes, screens, holograms, sparks); only evaluate `skyAt(reflect(rd, n))` on unlit near building windows; precomputed view-space ray outside the 20-step SSR loop and only fall back to `skyAt(r)` on SSR miss; iterated far skyline layers front-to-back with early `break`; factored redundant `path(z)` calls out of `lightAt()`.
+- Visual check: Theme 3 SSIM 0.9929 (PSNR 42.6 dB), visually indistinguishable.
+- **Scale 1.0 (uncontended)**:
+  - City med GPU: `7.68 → 6.04 ms` (-21%), `shadow` `1.34 → 0.00 ms`, `shade` `2.96 → 2.73 ms`; worst GPU `8.71 → 7.06 ms`
+  - Japan/Greek/Space `shade`: `-0.04 to -0.06 ms` from `stampMask` fast-path
+- **Scale 1.5 (uncontended)**:
+  - City med GPU: `13.79 → 11.76 ms` (-15%), `shadow` `1.65 → 0.00 ms`, `shade` `7.14 → 6.32 ms`; worst GPU `15.93 → 13.97 ms`
+  - Japan/Greek/Space `shade`: `-0.08 to -0.16 ms`
+
+
