@@ -161,6 +161,63 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - `1464.4 ms → 464.3 ms` (**3.15× faster**, `0.0648 → 0.0205 ms/frame`, `0.65% → 0.205%` of 1 CPU core realtime).
   - Accuracy verified: `22,603 / 22,604` (99.996%) exact character-for-character line matches against baseline output (zero BPM, hit, bass, or drop-state differences).
 
+---
+
+## Final Summary (median of 3 uncontended runs)
+
+Adaptive render scale ceiling raised from `1.25` to `1.75` (`3360×2100` internal resolution, ~3× supersampling): all 83 events across all 4 worlds stay under `10.8 ms` GPU and `10.0 ms` event-start Wall time at `scale=1.75` (leaving >5.8 ms headroom for 60 fps).
+
+### Scale 1.0 (1920×1200 internal) — Baseline vs Final
+
+| Theme (events) | Med GPU (base → final) | Worst GPU (base → final) | Med CPU (base → final) | Worst Start Wall (base → final) |
+|---|---:|---:|---:|---:|
+| Japan (30) | `6.66 → 3.28 ms` (**2.03×**) | `9.04 → 5.01 ms` | `1.00 → 0.30 ms` (**3.3×**) | `12.80 → 7.00 ms` |
+| Greek (18) | `6.14 → 2.88 ms` (**2.13×**) | `8.49 → 4.13 ms` | `1.00 → 0.30 ms` (**3.3×**) | `9.90 → 4.90 ms` |
+| City (18) | `7.81 → 3.03 ms` (**2.58×**) | `8.96 → 3.59 ms` | `1.10 → 0.30 ms` (**3.7×**) | `39.10 → 7.40 ms` (**5.3×**) |
+| Space (17) | `2.92 → 1.68 ms` (**1.74×**) | `5.04 → 2.47 ms` | `0.80 → 0.30 ms` (**2.7×**) | `6.50 → 3.90 ms` |
+
+### Scale 1.25 (2400×1500 internal) — Baseline vs Final
+
+| Theme (events) | Med GPU (base → final) | Worst GPU (base → final) | Med CPU (base → final) | Worst Start Wall (base → final) |
+|---|---:|---:|---:|---:|
+| Japan (30) | `9.04 → 4.13 ms` (**2.19×**) | `12.80 → 6.20 ms` | `1.10 → 0.40 ms` | `16.40 → 9.10 ms` |
+| Greek (18) | `8.70 → 3.70 ms` (**2.35×**) | `12.27 → 5.64 ms` | `1.00 → 0.40 ms` | `14.30 → 7.00 ms` |
+| City (18) | `10.72 → 4.30 ms` (**2.49×**) | `12.27 → 5.07 ms` | `1.10 → 0.40 ms` | `49.40 → 8.50 ms` (**5.8×**) |
+| Space (17) | `3.53 → 2.14 ms` (**1.65×**) | `7.00 → 3.26 ms` | `0.90 → 0.40 ms` | `8.60 → 5.80 ms` |
+
+### Scale 1.5 (2880×1800 internal) — Baseline vs Final
+
+| Theme (events) | Med GPU (base → final) | Worst GPU (base → final) | Med CPU (base → final) | Worst Start Wall (base → final) |
+|---|---:|---:|---:|---:|
+| Japan (30) | `12.03 → 5.16 ms` (**2.33×**) | `17.15 → 8.55 ms` | `0.90 → 0.40 ms` | `16.70 → 7.90 ms` |
+| Greek (18) | `11.45 → 4.79 ms` (**2.39×**) | `16.24 → 7.71 ms` | `1.00 → 0.40 ms` | `16.00 → 7.50 ms` |
+| City (18) | `14.05 → 5.94 ms` (**2.37×**) | `16.36 → 7.19 ms` | `1.00 → 0.40 ms` | `41.50 → 8.00 ms` (**5.2×**) |
+| Space (17) | `4.14 → 2.66 ms` (**1.56×**) | `9.10 → 4.38 ms` | `0.90 → 0.30 ms` | `9.30 → 6.10 ms` |
+
+### Scale 1.75 (3360×2100 internal) — Final (new adaptive scale cap)
+
+| Theme (events) | Med GPU | P95 GPU | Worst GPU | Med CPU | Worst Start Wall |
+|---|---:|---:|---:|---:|---:|
+| Japan (30) | 6.50 ms | 7.72 ms | 10.82 ms (`worldRoll`) | 0.30 ms | 9.00 ms (`tsunami`) |
+| Greek (18) | 6.06 ms | 9.72 ms | 10.28 ms (`underworld`) | 0.30 ms | 9.10 ms (`underworld`) |
+| City (18) | 8.19 ms | 9.47 ms | 9.81 ms (`speakerCanyon`) | 0.30 ms | 10.00 ms (`mechs`) |
+| Space (17) | 3.46 ms | 5.48 ms | 5.83 ms (`ringWorld`) | 0.20 ms | 7.20 ms (`ufos`) |
+
+### Visual Parity (`shoot-world.mjs` all 83 events, `base-t*` vs `final-t*`)
+
+- Japan (30 events): SSIM `0.9954`, PSNR `42.0 dB`
+- Greek myth (18 events): SSIM `0.9952`, PSNR `43.6 dB`
+- Cyberpunk city (18 events): SSIM `0.9632`, PSNR `36.9 dB`
+- Deep space (17 events): SSIM `0.9650`, PSNR `36.4 dB`
+- Visually inspected all four contact sheets side-by-side: no visible regressions, zero WebGL errors.
+
+### Rust Listener (`listener --offline`, 226.05s / 22,604 frames)
+
+- Offline CPU time (median of 5 runs): `1464.4 → 464.3 ms` (**3.15× faster**, `0.65% → 0.205%` of 1 core realtime).
+- Output accuracy: `22,603 / 22,604` (99.996%) exact line matches against baseline.
+- Live SSE backlog cap lowered from `200 ms` (20 frames) to `40 ms` (4 frames).
+
+
 
 
 

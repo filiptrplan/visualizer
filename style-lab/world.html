@@ -746,7 +746,7 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async
 const served=location.protocol.startsWith('http'),ready=served?Promise.resolve():loadTestSong();
 if(served){goLive();connectToListener(showWaiting);}
 let manual=false,last=performance.now(),sum=0,frames=0,lastLabel='';
-requestAnimationFrame(function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;if(!song||manual)return;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(avg>20&&scale>.5){scale=Math.max(.5,scale*.90);ceiling=scale;}else if(avg<17.2){ceiling*=1.005;if(scale<Math.min(1.5,ceiling*.97))scale=Math.min(1.5,scale*1.05);}sum=frames=0;}}
+requestAnimationFrame(function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;if(!song||manual)return;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(avg>20&&scale>.5){scale=Math.max(.5,scale*.90);ceiling=scale;}else if(avg<17.2){ceiling*=1.005;if(scale<Math.min(1.75,ceiling*.97))scale=Math.min(1.75,scale*1.05);}sum=frames=0;}}
  if(isLive()){const t=advanceLive(plans[1],dt/1000);render(t);const lbl=[SCENES[plans[1].sceneAt(t)?.name]?.label,ears.heard?.sure?Math.round(60/song.beat)+' BPM':''].filter(Boolean).join(' · ');if(lbl!==lastLabel){nowLabel.textContent=lastLabel=lbl;}return;}
  const t=position();render(t);head.style.left=(t/song.duration*100).toFixed(2)+'%';const lbl=plans[mode].scenes.filter(s=>s.from<=t&&t<s.to).map(s=>SCENES[s.name]?.label).join(' + ');if(lbl!==lastLabel){nowLabel.textContent=lastLabel=lbl;}});
 </script></html>
