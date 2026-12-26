@@ -81,4 +81,22 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - City med GPU: `13.79 → 11.76 ms` (-15%), `shadow` `1.65 → 0.00 ms`, `shade` `7.14 → 6.32 ms`; worst GPU `15.93 → 13.97 ms`
   - Japan/Greek/Space `shade`: `-0.08 to -0.16 ms`
 
+### 3. `RGBA16F` normal buffer, Early-Z draw order, hollow `groundRing` mesh, analytic sea normals (`world.html`)
+- Switched `gTex[1]` (`gNor`) from `RGBA32F` to `RGBA16F` (halves normal-buffer bandwidth for GBuffer writes and `shade`/`inkEdge`/SSR reads).
+- Reordered `scene()` to draw opaque props, trees/towers, actors, spines, caves, and waves before the ground clipmap, and draw sea before land when `sea > 0.5` so hidden terrain pixels fail Early-Z before `heightGrad()`.
+- Built a static hollow `groundRing` mesh omitting quads strictly inside the inner ring `uHole` (`20.8%` fewer triangles/vertices for `L=1..3`).
+- Replaced 5× finite-difference `swell()` calls per sea vertex in `vsGround` with exact analytic sea normals via `noiseD`.
+- Visual check: Theme 1 SSIM 0.9954 (PSNR 42.0 dB), Theme 3 SSIM 0.9906 (PSNR 42.0 dB).
+- **Scale 1.0 (uncontended)**:
+  - Japan med GPU: `4.99 → 3.81 ms` (-24%), `gbuffer` `2.55 → 1.56 ms`, `shade` `0.72 → 0.64 ms`
+  - Greek med GPU: `4.50 → 3.33 ms` (-26%), `gbuffer` `2.24 → 1.30 ms`, `shade` `0.73 → 0.66 ms`
+  - City med GPU: `6.04 → 4.86 ms` (-20%), `gbuffer` `2.31 → 1.29 ms`, `shade` `2.73 → 2.36 ms`
+  - Space med GPU: `2.84 → 2.59 ms` (-9%), `gbuffer` `0.65 → 0.42 ms`
+- **Scale 1.5 (uncontended)**:
+  - Japan med GPU: `8.25 → 5.65 ms` (-32%), `gbuffer` `4.87 → 2.65 ms`, `worldRoll` `9.92 → 8.66 ms`
+  - Greek med GPU: `7.86 → 5.24 ms` (-33%), `gbuffer` `4.66 → 2.39 ms`, `underworld` `10.53 → 7.97 ms`
+  - City med GPU: `11.76 → 8.51 ms` (-28%), `gbuffer` `4.34 → 2.36 ms`, `shade` `6.32 → 5.09 ms`
+  - Space med GPU: `4.03 → 3.54 ms` (-12%), `ringWorld` `6.57 → 5.27 ms`
+
+
 

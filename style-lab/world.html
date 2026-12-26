@@ -24,8 +24,11 @@ uniform float uStamp[6]; uniform vec3 uPal[10]; uniform sampler2D uNoise,uStrip;
 const float LSIZE=170.; const vec3 LIGHT=normalize(vec3(.78,.56,.12));
 float hash(ivec2 p){uvec2 q=uvec2(p)*uvec2(1597334673u,3812015801u);uint n=(q.x^q.y)*1597334673u;n^=n>>15;n*=2246822519u;n^=n>>13;return float(n)/4294967295.;}
 float noise(vec2 x){vec2 i=floor(x),f=x-i;f=f*f*f*(f*(f*6.-15.)+10.);vec4 c=texelFetch(uNoise,ivec2(i)&255,0);vec2 m=mix(c.xz,c.yw,f.x);return mix(m.x,m.y,f.y);}
+vec3 noiseD(vec2 x){vec2 i=floor(x),f=x-i,u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);vec4 c=texelFetch(uNoise,ivec2(i)&255,0);float k0=c.x,k1=c.y-c.x,k2=c.z-c.x,k3=c.x-c.y-c.z+c.w;return vec3(k0+k1*u.x+k2*u.y+k3*u.x*u.y,(k1+k3*u.y)*du.x,(k2+k3*u.x)*du.y);}
+vec2 ssD(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return vec2(t*t*(3.-2.*t),6.*t*(1.-t)/(b-a));}
 // Bass rolls through the ground towards the camera.
 float ripple(vec2 p){float d=distance(p,uCam.xz);return uBass*1.7*sin(d*.30+uRoll)*exp(-d*.011)*smoothstep(3.,24.,d);}
+vec2 rippleGrad(vec2 p){if(uBass<1e-5)return vec2(0.);vec2 dp=p-uCam.xz;float d=length(dp);if(d<3.)return vec2(0.);vec2 ss=ssD(3.,24.,d);float ex=exp(-d*.011),ang=d*.30+uRoll,s=sin(ang),c=cos(ang);return(uBass*1.7*ex*((.30*c-.011*s)*ss.x+s*ss.y)/d)*dp;}
 float path(float z){return 14.*sin(z*.013)+8.*sin(z*.031);}
 vec2 worldAt(float z){float x=max(z/4.,0.),i=floor(x);return mix(texelFetch(uStrip,ivec2(int(i)&2047,0),0).rg,texelFetch(uStrip,ivec2((int(i)+1)&2047,0),0).rg,x-i);}
 float seaAt(float z){return worldAt(z).r;}
@@ -60,9 +63,6 @@ void main(){vec3 p=vec3(0),n=vec3(0,1,0);float m=0.,par=0.;place(p,n,m,par);vPos
 in vec3 vPos,vNor; in float vMat,vPar; layout(location=0) out vec4 gPos; layout(location=1) out vec4 gNor;
 #ifdef GROUND
 uniform vec4 uHole; uniform bool uSea,uShadowPass;
-vec3 noiseD(vec2 x){vec2 i=floor(x),f=x-i,u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);vec4 c=texelFetch(uNoise,ivec2(i)&255,0);float k0=c.x,k1=c.y-c.x,k2=c.z-c.x,k3=c.x-c.y-c.z+c.w;return vec3(k0+k1*u.x+k2*u.y+k3*u.x*u.y,(k1+k3*u.y)*du.x,(k2+k3*u.x)*du.y);}
-vec2 ssD(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return vec2(t*t*(3.-2.*t),6.*t*(1.-t)/(b-a));}
-vec2 rippleGrad(vec2 p){if(uBass<1e-5)return vec2(0.);vec2 dp=p-uCam.xz;float d=length(dp);if(d<3.)return vec2(0.);vec2 ss=ssD(3.,24.,d);float ex=exp(-d*.011),ang=d*.30+uRoll,s=sin(ang),c=cos(ang);return(uBass*1.7*ex*((.30*c-.011*s)*ss.x+s*ss.y)/d)*dp;}
 vec2 heightGrad(vec2 p,int oct){
  float x=max(p.y/4.,0.),fi=floor(x);vec2 w0=texelFetch(uStrip,ivec2(int(fi)&2047,0),0).rg,w1=texelFetch(uStrip,ivec2((int(fi)+1)&2047,0),0).rg;
  vec2 wd=mix(w0,w1,x-fi),dwd=p.y>0.?(w1-w0)*.25:vec2(0.);
@@ -101,7 +101,13 @@ void main(){vec3 n=vNor;
 layout(location=0) in vec2 aGrid; uniform vec2 uOrigin; uniform float uCell; uniform bool uSea; const float HALF=96.;
 void place(out vec3 p,out vec3 n,out float m,out float par){vec2 g=aGrid;float edge=smoothstep(.80,.97,max(abs(g.x),abs(g.y))/HALF);g-=(g-2.*floor(g*.5))*edge;
  vec2 w=uOrigin+g*uCell;par=0.;
- if(uSea){float h=swell(w);p=vec3(w.x,h,w.y);n=normalize(vec3(swell(w-vec2(.6,0))-swell(w+vec2(.6,0)),1.2,swell(w-vec2(0,.6))-swell(w+vec2(0,.6))));m=2.;}
+ if(uSea){float sx=max(w.y/4.,0.),si=floor(sx),s0=texelFetch(uStrip,ivec2(int(si)&2047,0),0).r,s1=texelFetch(uStrip,ivec2((int(si)+1)&2047,0),0).r;
+  float sea=mix(s0,s1,sx-si),dsea=w.y>0.?(s1-s0)*.25:0.,amp=mix(.12,1.,sea)*uSwell,damp=.88*dsea*uSwell;
+  float a1=w.y*.16+w.x*.07+uTime*1.3,a2=w.x*.23-w.y*.05+uTime*1.7;vec3 nd=noiseD(w*.11+uTime*.25);
+  float wv=.55*sin(a1)+.4*sin(a2)+.7*(nd.x-.5);
+  vec2 dwv=vec2(.0385*cos(a1)+.092*cos(a2),.088*cos(a1)-.02*cos(a2))+.077*nd.yz;
+  float h=ripple(w)*.8-uDrain*9.5+amp*wv;vec2 dh=rippleGrad(w)*.8+amp*dwv+vec2(0.,damp*wv);
+  p=vec3(w.x,h,w.y);n=normalize(vec3(-dh.x,1.,-dh.y));m=2.;}
  else{p=vec3(w.x,height(w,6),w.y);n=vec3(0,1,0);m=1.;}}
 </script>
 <script id="waveLib" type="x">
@@ -508,6 +514,7 @@ class Builder{constructor(){this.v=[];this.ix=[];}
  box(c,h,mat,shape=p=>p){for(let ax=0;ax<3;ax++)for(const s of[-1,1]){const n=ax===0?6:8;this.surface(n,ax===1?2:1,mat,(u,v)=>{const p=[0,0,0];const o=[[2,1],[0,2],[0,1]][ax];p[ax]=s*h[ax];p[o[0]]=(u*2-1)*h[o[0]];p[o[1]]=(v*2-1)*h[o[1]];return shape(p.map((x,i)=>x+c[i]))},()=>shape(c));}return this;}
  done(){return upload(this.v,this.ix,[3,3,1]);}}
 const N_GRID=192,ground=gridMesh(N_GRID,N_GRID,(i,j)=>[i-N_GRID/2,j-N_GRID/2]),waveMesh=gridMesh(110,72,(i,j)=>[i/110,j/36-1]);
+const groundRing=(()=>{const v=[],ix=[],h=N_GRID/2;for(let j=0;j<=N_GRID;j++)for(let i=0;i<=N_GRID;i++)v.push(i-h,j-h);for(let j=0;j<N_GRID;j++)for(let i=0;i<N_GRID;i++){const gx=i-h,gy=j-h;if(gx>=-45&&gx<45&&gy>=-75&&gy<10)continue;const a=j*(N_GRID+1)+i,b=a+N_GRID+1;ix.push(a,b,a+1,a+1,b,b+1);}return upload(v,ix,[2]);})();
 const meshes={};
 {const b=new Builder();b.tube([[0,-.4,0],[.10,.4,.03],[-.05,.9,0],[.08,1.5,-.03],[0,2.1,0]],[.13,.10,.075,.05,.02],5);
  for(const[x,y,z,r]of[[.5,.95,.1,.50],[-.48,1.15,-.15,.48],[.1,1.42,.42,.44],[.3,1.62,-.30,.42],[-.25,1.80,.12,.40],[.05,2.12,0,.36]])b.blob([x,y,z],[r,r*.70,r],6,12,8,.13);meshes.tree=b.done();}
@@ -545,7 +552,7 @@ let ceiling=9,scale=1,W=0,H=0;
 function allocate(tex,fbo,slot,internal,format,type,filter,w,h){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,internal,w,h,0,format,type,null);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);}
 gl.activeTexture(gl.TEXTURE0);allocate(shadowTex,shadowFbo,gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.NEAREST,SHADOW,SHADOW);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
 function resize(){const cw=Math.round(innerWidth*devicePixelRatio),ch=Math.round(innerHeight*devicePixelRatio),w=Math.max(2,Math.round(cw*scale)),h=Math.max(2,Math.round(ch*scale));if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}if(w===W&&h===H)return;W=w;H=h;gl.activeTexture(gl.TEXTURE0);
- gTex.forEach((t,i)=>allocate(t,gFbo,gl.COLOR_ATTACHMENT0+i,gl.RGBA32F,gl.RGBA,gl.FLOAT,gl.NEAREST,W,H));gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,W,H);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+ gTex.forEach((t,i)=>allocate(t,gFbo,gl.COLOR_ATTACHMENT0+i,i?gl.RGBA16F:gl.RGBA32F,gl.RGBA,i?gl.HALF_FLOAT:gl.FLOAT,gl.NEAREST,W,H));gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,W,H);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
  allocate(sheetTex,sheetFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,W,H);}
 // ---------- rendering one moment of the song ----------
 const LIGHT=norm([.78,.56,.12]),lightRight=norm(cross([0,1,0],LIGHT)),lightUp=cross(LIGHT,lightRight);
@@ -569,8 +576,6 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  const placed=(name,list,mesh=name)=>{if(!list.length)return;const pg=programs[name];use(pg);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uInst'),list.flatMap(x=>x.slice(0,4)));gl.uniform1fv(u('uSpin'),list.map(x=>x[4]));drawMesh(meshes[mesh],list.length);};
  const slope=q=>Math.atan2(path(q+1)-path(q-1),2);let shadowPass=false;
  const scene=()=>{
-  use(programs.ground);gl.uniform1i(u('uShadowPass'),shadowPass);
-  for(const sea of[0,1]){if(sea&&(shadowPass||theme===3))continue;gl.uniform1i(u('uSea'),sea);let hole=[1,1,-1,-1].map(v=>v*1e9);for(let L=0;L<4;L++){const s=.8*2**L,g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(u('uOrigin'),ox,oz);gl.uniform1f(u('uCell'),s);gl.uniform4fv(u('uHole'),hole);if(!(shadowPass&&L===3))drawMesh(ground);const r=N_GRID/2*s;hole=[ox-r,oz-r,ox+r,oz+r];}}
   if(waves>.001||bigWave){const list=(waves>.001?nearby(plan.waves,300):[]).map(o=>{const giant=o[6]>4;let rise=waves*(1-smooth(130,280,o[0]-z));
     if(giant){const B=plan.barrels.find(x=>x.mid===o[0]);rise=waves*smooth(B.from-1.9*bar,B.from-.3*bar,time)*(1-smooth(B.to+1,B.to+3,time));}
     else if(cueAt(C.sea,plan.ahead?tAt(o[0]):Math.min(time,tAt(o[0])))<.75)rise=0;return[o.slice(0,4),[o[4],o[5],o[6],rise],o];}).filter(w=>w[1][3]>.03);if(bigWave)list.push(bigWave);
@@ -585,6 +590,9 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
   for(const v of caves){use(programs.cave);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uCave'),v);drawMesh(waveMesh);}
   placed('boat',boats,THEME.boat);placed('pagoda',pagodas,THEME.landmark);
   use(programs.crane);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.flyer],7);
+  use(programs.ground);gl.uniform1i(u('uShadowPass'),shadowPass);
+  const seaOrder=!shadowPass&&theme!==3&&at('sea')>.5?[1,0]:[0,1];
+  for(const sea of seaOrder){if(sea&&(shadowPass||theme===3))continue;gl.uniform1i(u('uSea'),sea);let hole=[1,1,-1,-1].map(v=>v*1e9);for(let L=0;L<4;L++){const s=.8*2**L,g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(u('uOrigin'),ox,oz);gl.uniform1f(u('uCell'),s);gl.uniform4fv(u('uHole'),hole);if(!(shadowPass&&L===3))drawMesh(L?groundRing:ground);const r=N_GRID/2*s;hole=[ox-r,oz-r,ox+r,oz+r];}}
   if(!shadowPass){if(theme<2){use(programs.cloud);drawMesh(meshes.sphere,4*5*5);use(programs.fuji);drawMesh(meshes.fuji);}const n=Math.floor(density*(weather===2?1300:weather===1?1500:900));if(n){use(programs.petal);drawMesh(meshes.petal,n);}}};
  for(let i=0;i<4;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
