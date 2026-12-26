@@ -124,6 +124,13 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
 - **Scale 1.5 (uncontended)**:
   - City med GPU: `7.74 → 7.31 ms` (-6%), `shade` `5.03 → 4.66 ms`, worst GPU `8.85 → 8.55 ms`
 
+### 6. Pre-baked City sky reflection panorama (`1024×256` `skyFbo`) (`world.html`)
+- Pre-rendered City's procedural skyline/smog/searchlights once per frame into a `1024×256` `RGBA8` panorama (`skyTex`), sampled via `skyEnv(r)` for building windows, dark metal, holograms, and SSR misses (keeping direct sky pixels `m < 0.5` procedural and pixel-sharp).
+- Visual check: City SSIM 0.9916 (PSNR 45.9 dB) vs step 5.
+- **Scale 1.0**: City `shade` `2.04 → 1.88 ms`, `ringTunnel` `4.14 → 3.90 ms`
+- **Scale 1.5**: City med GPU `7.31 → 6.91 ms` (-5%), `shade` `4.66 → 4.26 ms`, worst GPU `8.55 → 7.97 ms`
+
+
 
 
 

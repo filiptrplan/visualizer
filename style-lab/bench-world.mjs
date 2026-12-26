@@ -192,7 +192,7 @@ for (const themeNum of themeList) {
         if (target === gl.FRAMEBUFFER) {
           if (fbo === shadowFbo) switchPass('shadow');
           else if (fbo === gFbo) switchPass('gbuffer');
-          else if (fbo === sheetFbo || (typeof sheet2Fbo !== 'undefined' && fbo === sheet2Fbo)) switchPass('shade');
+          else if (fbo === sheetFbo || (typeof sheet2Fbo !== 'undefined' && fbo === sheet2Fbo) || (typeof skyFbo !== 'undefined' && fbo === skyFbo)) switchPass('shade');
           else if (typeof bloomFbo !== 'undefined' && fbo === bloomFbo) switchPass('mipmap');
           else if (fbo === null) switchPass('print');
         }
