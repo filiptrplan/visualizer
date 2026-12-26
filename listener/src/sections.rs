@@ -41,6 +41,9 @@ pub struct Sections {
     since_switch: f32,
     build_memory: f32,
     pre_drop_timer: f32,
+    /// How long the current gap has lasted, and whether it lasted too long to be one before a drop.
+    gap_for: f32,
+    gap_spent: bool,
     turnaround_armed: f32,
 
     // Adaptive song-relative loudness & drop baselines
@@ -92,6 +95,8 @@ impl Sections {
             since_switch: 0.0,
             build_memory: 0.0,
             pre_drop_timer: 0.0,
+            gap_for: 0.0,
+            gap_spent: false,
             turnaround_armed: 0.0,
             song_top_full: 28.0,
             song_top_sub: 35.0,
@@ -286,7 +291,17 @@ impl Sections {
             .copied()
             .fold(-30.0f32, f32::max);
         let energy_dropped = recent_full_peak - fast_full > 6.5 && fast_sub < 28.0;
-        if !self.full && (self.build_memory > 0.25 || self.pre_drop_timer > 0.0) && energy_dropped {
+        // A silence that outlasts two bars is the music thinning out, not a breath before a drop.
+        self.gap_for = if self.full || (!energy_dropped && self.pre_drop <= 0.0) { 0.0 } else { self.gap_for + dt };
+        if self.full || raw_build > 0.35 && !energy_dropped {
+            self.gap_spent = false;
+        }
+        if self.gap_for > bar * 2.0 && !self.gap_spent {
+            self.gap_spent = true;
+            self.build_memory = 0.0;
+            self.pre_drop_timer = 0.0;
+        }
+        if !self.full && !self.gap_spent && (self.build_memory > 0.25 || self.pre_drop_timer > 0.0) && energy_dropped {
             self.pre_drop_timer = (self.pre_drop_timer + dt).min(4.0);
             self.pre_drop = (self.pre_drop + dt * 3.5).min(1.0);
         } else {
@@ -296,12 +311,14 @@ impl Sections {
 
         let target_tension = if self.full {
             0.0
+        } else if self.gap_spent {
+            0.0
         } else if self.pre_drop > 0.25 {
             self.build_tension.max(0.75)
         } else {
             raw_build
         };
-        let b_alpha = if target_tension > self.build_tension { 0.06 } else { 0.015 };
+        let b_alpha = if target_tension > self.build_tension || self.gap_spent { 0.06 } else { 0.015 };
         self.build_tension += (target_tension - self.build_tension) * b_alpha;
         if self.build_tension > self.build_memory {
             self.build_memory = self.build_tension;

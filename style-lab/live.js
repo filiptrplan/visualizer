@@ -102,7 +102,7 @@ function startLiveSong() {
   ears.time = 0; ears.pace = 0; ears.pendingDownbeat = false; ears.pendingSwitch = false;
   const song = {
     live: true, title: 'Live', duration: 1e9, beat: .5, bar: 2, sure: false,
-    beats: 0, beatPhase: 0, barPhase: 0, phrase8: 0, phrase16: 0, beatInBar: 0, barCount: 0,
+    beats: 0, count: 0, lean: 0, leanTo: 0, barOff: 0, barOffSince: 0, beatPhase: 0, barPhase: 0, phrase8: 0, phrase16: 0, beatInBar: 0, barCount: 0,
     beatPulse: 0, downbeatPulse: 0, halfTime: false, key: 0, minor: false,
     kicks: [], snares: [], hats: [], surprises: [], switchUps: [],
     signal: a => a ? a.value : 0,
@@ -162,13 +162,20 @@ function advanceLive(plan, seconds) {
     song.barPhase = (song.beatInBar + song.beatPhase) / 4;
     song.phrase8 = ((heard.phrase8 ?? 0) + (age + look) / (song.bar * 8)) % 1;
     song.phrase16 = ((heard.phrase16 ?? 0) + (age + look) / (song.bar * 16)) % 1;
-    // The running beat count glides onto the heard bar position, so everything that sways lands on the beat without jumping.
-    song.beats += seconds * ears.pace / song.beat;
-    if (heard.sure) { const off = song.beatInBar + song.beatPhase - song.beats, turn = off - 4 * Math.round(off / 4); song.beats += turn * (1 - Math.exp(-seconds * 3)); }
+    // The running beat count glides onto the heard beat, so everything that sways lands on it without jumping.
+    song.count += seconds * ears.pace / song.beat;
+    if (heard.sure) {
+      const off = song.beatInBar + song.beatPhase - song.count; song.count += (off - Math.round(off)) * (1 - Math.exp(-seconds * 3));
+      // Which beat is the first of the bar is less certain, so that only counts once the answer has stayed the same for four bars.
+      const whole = (((Math.round(off) - song.leanTo) % 4) + 4) % 4;
+      if (whole !== song.barOff) { song.barOff = whole; song.barOffSince = ears.time; }
+      if (whole && ears.time - song.barOffSince > 4 * song.bar) { song.leanTo += whole === 3 ? -1 : whole; song.barOff = 0; }
+    }
+    song.lean += (song.leanTo - song.lean) * (1 - Math.exp(-seconds / song.bar)); song.beats = song.count + song.lean;
     song.beatPulse = heard.sure ? Math.exp(-song.beatPhase * 6) : 0;
     song.downbeatPulse = heard.sure ? Math.exp(-song.barPhase * 12) : 0;
   } else {
-    song.beats += seconds * ears.pace / song.beat;
+    song.count += seconds * ears.pace / song.beat; song.beats = song.count + song.lean;
     song.beatPulse *= Math.exp(-seconds * 8);
     song.downbeatPulse *= Math.exp(-seconds * 8);
   }

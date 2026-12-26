@@ -30,9 +30,13 @@ fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let option = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     if args.iter().any(|a| a == "--offline") {
-        let mut out = BufWriter::new(std::io::stdout());
+        let mut out = BufWriter::with_capacity(64 * 1024, std::io::stdout());
+        let mut line = String::with_capacity(256);
         return hear(std::io::stdin().lock(), &mut Hearing::new(), |heard| {
-            let _ = writeln!(out, "{}", heard.to_json());
+            line.clear();
+            line.push_str(&heard.to_json());
+            line.push('\n');
+            let _ = out.write_all(line.as_bytes());
         });
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().canonicalize()?;
@@ -65,7 +69,11 @@ fn listen_to_speakers(sink: Option<String>, windows: Windows) {
         stop_with_parent(&mut command);
         match command.arg("-").stdout(Stdio::piped()).stdin(Stdio::null()).spawn() {
             Ok(mut recorder) => {
-                let _ = hear(recorder.stdout.take().unwrap(), &mut hearing, |heard| windows.send(heard.to_json()));
+                let _ = hear(recorder.stdout.take().unwrap(), &mut hearing, |heard| {
+                    if windows.has_any() {
+                        windows.send(format!("data: {}\n\n", heard.to_json()));
+                    }
+                });
                 let _ = recorder.kill();
                 let _ = recorder.wait();
             }

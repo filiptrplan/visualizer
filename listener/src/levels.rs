@@ -20,6 +20,7 @@ pub struct Levels {
     sums: VecDeque<[f64; BANDS]>,
     /// Loudest second-long level per band, one entry for each second with music.
     seconds: VecDeque<[f32; BANDS]>,
+    loudest: [f32; BANDS],
     seconds_heard: usize,
     frames_in_second: usize,
     quiet_frames: usize,
@@ -32,6 +33,7 @@ impl Levels {
         Self {
             sums: VecDeque::from([[0.; BANDS]]),
             seconds: VecDeque::new(),
+            loudest: [0.; BANDS],
             seconds_heard: 0,
             frames_in_second: 0,
             quiet_frames: 0,
@@ -63,8 +65,35 @@ impl Levels {
             if self.seconds.len() > LOUDEST_WINDOW {
                 self.seconds.pop_front();
             }
+            self.update_loudest();
         }
         self.correct_volume();
+    }
+
+    /// Finds the third loudest second per band without allocating or sorting.
+    fn update_loudest(&mut self) {
+        let n = self.seconds.len();
+        if n == 0 {
+            return;
+        }
+        let target_idx = 2.min(n - 1);
+        for b in 0..BANDS {
+            let mut top = [f32::NEG_INFINITY; 3];
+            for s in &self.seconds {
+                let x = s[b];
+                if x > top[0] {
+                    top[2] = top[1];
+                    top[1] = top[0];
+                    top[0] = x;
+                } else if x > top[1] {
+                    top[2] = top[1];
+                    top[1] = x;
+                } else if x > top[2] {
+                    top[2] = x;
+                }
+            }
+            self.loudest[b] = top[target_idx];
+        }
     }
 
     /// Moves the volume correction. A loud moment lowers it at once; it only creeps up, because
@@ -73,12 +102,7 @@ impl Levels {
         if self.seconds.is_empty() {
             return;
         }
-        let loudest: [f32; BANDS] = std::array::from_fn(|b| {
-            // The third loudest second, so one odd bang doesn't count.
-            let mut v: Vec<f32> = self.seconds.iter().map(|s| s[b]).collect();
-            v.sort_by(|a, b| b.total_cmp(a));
-            v[2.min(v.len() - 1)]
-        });
+        let loudest = self.loudest;
         let certainty = (self.seconds_heard as f32 / 45.).min(1.);
         let shortfall = (REFERENCE[LOW] - loudest[LOW]).min(REFERENCE[MID] - loudest[MID]);
         let margin = 11. - 8. * certainty;
