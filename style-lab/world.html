@@ -554,7 +554,7 @@ function makeFollower(song,press,lift,{landBy=Infinity,redBy=Infinity,longestGap
  return{get landAt(){return landAt},step(t,{sub,full,build,buildTension,preDrop}){const bar=song.bar;let state;held=sub>.8?held+1:0;silent=sub<.35||(preDrop??0)>.45?silent+1:0;if(landAt===null&&(held>CUE_RATE*bar||t>landBy))landAt=t;
   // How strongly the last bar or two pointed at a drop. A silence says nothing by itself, so it leaves this as it was.
   const gap=preDrop??0,signs=buildTension??(build?1:0);if(gap<.3)recent+=(signs-recent)/(CUE_RATE*bar*1.2);if(gap<.2)gapTaken=false;
-  if(full){state=3;building=0;recent=0;if(allOnDrop){landAt??=t;for(let b=0;b<6;b++)if(!seen[b])show(b,t);}}else{if(!building&&landAt!==null&&recent>.52)building=t;if(building&&(recent<.28||t-building>18*bar))building=0,recent=0;state=landAt===null?0:building?2:1;}
+  if(full){state=3;building=0;recent=0;if(allOnDrop){landAt??=t;for(let b=0;b<6;b++)if(!seen[b])show(b,t);}}else{if(!building&&landAt!==null&&recent>.62)building=t;if(building&&(recent<.28||t-building>18*bar))building=0,recent=0;state=landAt===null?0:building?2:1;}
   if(sub>.45&&t>1&&!seen[0])show(0,t);if(landAt!==null){if(!seen[1]){show(1,t);show(5,t);if(!seen[0]&&t>landBy)show(0,t)}if(t>landAt+4*bar&&!seen[3])show(3,t);if(t>landAt+8*bar&&!seen[2])show(2,t);}if((full||t>redBy)&&!seen[4])show(4,t);
   if(landAt!==null&&(silent===Math.round(CUE_RATE*.5)||(gap>.55&&building&&!gapTaken&&gapped===null))&&t<end-20){gapped=t;gapTaken=true;for(let b=0;b<6;b++)lift(b,t,.25)}if(gapped!==null&&(sub>.7||full||t-gapped>longestGap*bar)){gapped=null;for(let b=0;b<6;b++)if(seen[b])press(b,t)}return state;}};}
 // Eases the look of the world towards what the current event and state ask for.
@@ -569,7 +569,7 @@ function makeCurves(song){let sea=0,relief=.3,density=0,waves=0,storm=0,tension=
 function direct(song,live,seed,forced=[]){const L=song.live,{bar,drops,barTime:T,entry,bars,barCount}=song,n=Math.ceil(song.duration*CUE_RATE)+2,states=new Uint8Array(n),end=song.duration;let landAt=null;const intervals=[[],[],[],[],[],[]];
  const dropTimes=live?L.drops:drops.map(d=>T(d.start));
  if(live){const on=Array(6).fill(null),lift=(b,t,f)=>{if(on[b]!==null){intervals[b].push([on[b],t,f]);on[b]=null}},follower=makeFollower(song,(b,t)=>on[b]??=t,lift,{end});
-  for(let i=0;i<n;i++){const j=Math.min(i,L.full.length-1);states[i]=follower.step(i/CUE_RATE,{sub:L.sub[j],full:L.full[j],build:L.build[j],buildTension:song.signal(song.buildTension,Math.max(0,i/CUE_RATE-bar)),preDrop:L.preDrop?.[j]});}landAt=follower.landAt;
+  for(let i=0;i<n;i++){const j=Math.min(i,L.full.length-1);states[i]=follower.step(i/CUE_RATE,{sub:L.sub[j],full:L.full[j],build:L.build[j],buildTension:Math.min(1,1.35*song.signal(song.buildTension,Math.max(0,i/CUE_RATE-bar))),preDrop:L.preDrop?.[j]});}landAt=follower.landAt;
   for(let b=0;b<6;b++)lift(b,end-2.5,1.6);
  }else{landAt=T(Math.max(0,entry));for(let i=0;i<n;i++){const t=i/CUE_RATE;let s=t<landAt?0:1;drops.forEach((d,k)=>{const from=Math.max(d.start-10,k?drops[k-1].end:0);if(t>=T(from)&&t<T(d.start))s=2;if(t>=T(d.start)&&t<T(d.end))s=3;});states[i]=s;}
   const early=Math.max(0,bars.findIndex(b=>b.sub>song.topSub-16)),ons=[T(early),landAt,landAt+8*bar,landAt+4*bar,dropTimes[0]??landAt+32*bar,landAt],last=drops.at(-1),offs=last?[15,11,7,4,1,13].map(o=>T(last.end+o)):Array(6).fill(end-3);
@@ -646,7 +646,7 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="arcade.js"></script><script src="sound.js"></script><script src="dino.js"></script><script src="live.js"></script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="props.js"></script><script src="desert.js"></script><script src="body.js"></script><script src="dream.js"></script><script src="norse.js"></script><script src="extras.js"></script><script src="jungle.js"></script><script src="carnival.js"></script><script src="arcade.js"></script><script src="sound.js"></script><script src="dino.js"></script><script src="hearing.js"></script><script src="live.js"></script>
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;

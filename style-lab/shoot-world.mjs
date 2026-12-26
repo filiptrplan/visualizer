@@ -1,9 +1,10 @@
 // Usage: node shoot-world.mjs OUT [t=SECONDS,...] [events=name,...|all] [at=START] [after=SECONDS] [palette=N] [theme=1-4]
 // Renders a contact sheet: either moments of the song as directed, or single events forced at a given time.
-import {spawn} from 'node:child_process';import {mkdtempSync,writeFileSync} from 'node:fs';import {dirname} from 'node:path';import {fileURLToPath} from 'node:url';
+import {spawn} from 'node:child_process';import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {dirname} from 'node:path';import {fileURLToPath} from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url)),[out,...rest]=process.argv.slice(2),o=Object.fromEntries(rest.map(a=>a.split('=')));
-const c=spawn('chromium',['--headless=new','--user-data-dir='+mkdtempSync('/tmp/vizprobe-'),'--use-angle=gl','--enable-gpu','--ignore-gpu-blocklist','--allow-file-access-from-files','--window-size=960,627','--mute-audio','--remote-debugging-port=0',`file://${here}/world.html`]);
-const quit=k=>{c.kill();process.exit(k)};setTimeout(()=>{console.log('timed out');quit(1)},55000);
+const profile=mkdtempSync('/tmp/vizprobe-');
+const c=spawn('chromium',['--headless=new','--user-data-dir='+profile,'--use-angle=gl','--enable-gpu','--ignore-gpu-blocklist','--allow-file-access-from-files','--window-size=960,627','--mute-audio','--remote-debugging-port=0',`file://${here}/world.html`]);
+const quit=k=>{c.once('exit',()=>{try{rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100})}catch{}process.exit(k)});c.kill();};setTimeout(()=>{console.log('timed out');quit(1)},55000);
 const port=await new Promise(r=>{let s='';c.stderr.on('data',d=>{s+=d;const m=s.match(/ws:\/\/127\.0\.0\.1:(\d+)/);if(m)r(m[1])})});await new Promise(r=>setTimeout(r,700));
 const page=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page'),ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
 const ev=x=>new Promise(r=>{ws.onmessage=e=>r(JSON.parse(e.data).result);ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:x,awaitPromise:true,returnByValue:true}}))}).then(r=>r.exceptionDetails?'ERROR '+(r.exceptionDetails.exception?.description??r.exceptionDetails.text):r.result?.value);
