@@ -466,7 +466,7 @@ void main(){vec2 u=gl_FragCoord.xy/uOut,p=1./uRes,sh=uShift/uRes;vec2 f=u*vec2(u
 <script src="analyse.js"></script>
 <script>
 const params=new URLSearchParams(location.search),_=0;
-const $=id=>document.getElementById(id),canvas=$('c'),gl=canvas.getContext('webgl2',{antialias:false,depth:false,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+const $=id=>document.getElementById(id),canvas=$('c'),gl=canvas.getContext('webgl2',{antialias:false,depth:false,alpha:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
 const fail=m=>{$('err').textContent=m;console.error(m);throw Error(m)};
 if(!gl||!gl.getExtension('EXT_color_buffer_float'))fail('Needs WebGL2 with float render targets');
 // ---------- the director: turns a song's analysis into curves and placements ----------
@@ -539,13 +539,29 @@ function direct(song,live,seed,forced=[]){const L=song.live,{bar,drops,barTime:T
  return{name:live?'Live':'Knows the song',cues,gates,barrels,drops:dropTimes,waves:placeWaves(song,barrels,flight),...flight,ahead:!live,scenes};}
 // Fast signals: how hard the sub is rumbling, and how much the melody stands out, 100 times a second.
 function addSignals(song){const n=song.frames,bass=new Float32Array(n),swellBass=new Float32Array(n),melody=new Float32Array(n);let b=0,slow=0,m=0,avg=20;const db=x=>20*Math.log10(x+1e-3);for(let i=0;i<n;i++){const x=clamp01((db(song.energy.sub[i])-32)/17)**1.6,wob=clamp01((db(song.energy.low[i])-26)/16);b+=(x*(.45+.55*wob)-b)*(x>b?.45:.10);bass[i]=b;slow+=(b-slow)*.012;swellBass[i]=slow;const e=db(song.energy.mid[i]);avg+=(e-avg)*.003;m+=(clamp01((e-avg-1)/9)-m)*.02;melody[i]=m;}
- song.bass=bass;song.swellBass=swellBass;song.melody=melody;let last=-9;song.surprises=song.accents.filter(h=>h.time-last>PACE.surpriseGap&&(last=h.time,true));song.signal=(a,t)=>a[Math.max(0,Math.min(n-1,Math.round((t-.023)*song.fps)))];}
+ song.bass=bass;song.swellBass=swellBass;song.melody=melody;song.peaks={};for(const k in song.energy){const a=Float32Array.from(song.energy[k]).sort();song.peaks[k]=db(a[Math.floor(n*.985)]);}let last=-9;song.surprises=song.accents.filter(h=>h.time-last>PACE.surpriseGap&&(last=h.time,true));song.signal=(a,t)=>a[Math.max(0,Math.min(n-1,Math.round((t-.023)*song.fps)))];}
 let seed=1,forced=[];const isLive=()=>song===ears.song&&!!song,replan=()=>{if(isLive()){mode=1;plans[0]=plans[1]=new Journey(song,seed);return;}plans=[direct(song,false,seed,forced),direct(song,true,seed,forced)];};
 function forceScene(name){if(isLive()){plans[1].force(name);return;}const t=position();forced=forced.filter(f=>f.to<t).concat({name,from:t+.05,to:t+.05+8*song.bar,length:8*song.bar,forced:true});replan();}
 const reroll=()=>{seed=1+Math.floor(Math.random()*9999);forced=[];if(isLive())plans[1].deal(seed);else replan();};
 // ---------- the world strip: sea and relief along the path, read by the terrain shader ----------
 const STRIP=2048,STRIP_CELL=4,stripTex=gl.createTexture(),strip=new Float32Array(STRIP*4);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,STRIP,1,0,gl.RGBA,gl.FLOAT,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
-function updateStrip(plan,time){const live=isLive(),first=live?Math.max(0,Math.floor(plan.zAt(time)/STRIP_CELL)-60):0,here=plan.zAt(time);for(let i=first;i<first+(live?400:STRIP);i++){let t=live&&i*STRIP_CELL>here?time:plan.tAt(i*STRIP_CELL);if(!plan.ahead)t=Math.min(t,time);const k=i%STRIP*4;strip[k]=cueAt(plan.cues.sea,t);strip[k+1]=cueAt(plan.cues.relief,t);}gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);}
+let lastStripPlan=null,lastStripAhead=false;
+function updateStrip(plan,time){const live=isLive(),here=plan.zAt(time),seaNow=cueAt(plan.cues.sea,time),relNow=cueAt(plan.cues.relief,time);
+ if(live){const first=Math.max(0,Math.floor(here/STRIP_CELL)-60),hereIdx=Math.floor(here/STRIP_CELL)+1;
+  if(plan!==lastStripPlan||plan._stripBaked===undefined||plan._stripBaked<first){plan._stripBaked=first;}
+  for(let i=plan._stripBaked;i<hereIdx;i++){const t=Math.min(time,plan.tAt(i*STRIP_CELL)),k=(i%STRIP)*4;strip[k]=cueAt(plan.cues.sea,t);strip[k+1]=cueAt(plan.cues.relief,t);}
+  plan._stripBaked=Math.max(plan._stripBaked,hereIdx);
+  for(let i=hereIdx;i<first+400;i++){const k=(i%STRIP)*4;strip[k]=seaNow;strip[k+1]=relNow;}
+  lastStripPlan=plan;lastStripAhead=false;
+  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);return;}
+ if(!plan._stripSea){const s=new Float32Array(STRIP),r=new Float32Array(STRIP);for(let i=0;i<STRIP;i++){const t=plan.tAt(i*STRIP_CELL);s[i]=cueAt(plan.cues.sea,t);r[i]=cueAt(plan.cues.relief,t);}plan._stripSea=s;plan._stripRel=r;}
+ if(plan.ahead){if(plan===lastStripPlan&&lastStripAhead)return;const s=plan._stripSea,r=plan._stripRel;for(let i=0;i<STRIP;i++){const k=i*4;strip[k]=s[i];strip[k+1]=r[i];}lastStripPlan=plan;lastStripAhead=true;
+  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);return;}
+ const s=plan._stripSea,r=plan._stripRel,hereIdx=Math.min(STRIP,Math.max(0,Math.floor(here/STRIP_CELL)+1));
+ for(let i=0;i<hereIdx;i++){const k=i*4;strip[k]=s[i];strip[k+1]=r[i];}
+ for(let i=hereIdx;i<STRIP;i++){const k=i*4;strip[k]=seaNow;strip[k+1]=relNow;}
+ lastStripPlan=plan;lastStripAhead=false;
+ gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);}
 const path=z=>14*Math.sin(z*.013)+8*Math.sin(z*.031);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]),norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 function hitEnvelope(hits,time,decay){let lo=0,hi=hits.length;while(lo<hi){const m=(lo+hi)>>1;if(hits[m].time<=time)lo=m+1;else hi=m;}const h=hits[lo-1];return h?Math.exp(-(time-h.time)*decay)*(.35+.65*h.strength):0;}
@@ -554,7 +570,7 @@ let song=null,plans=[],mode=1,palette=0;
 const noiseTex=gl.createTexture();{const n=256,values=new Float32Array(n*n),corners=new Float32Array(n*n*4);let seed=1337;
  for(let i=0;i<n*n;i++){seed=(seed+0x6D2B79F5)|0;let v=Math.imul(seed^seed>>>15,1|seed);v=v+Math.imul(v^v>>>7,61|v)^v;values[i]=((v^v>>>14)>>>0)/4294967296;}
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)for(let k=0;k<4;k++)corners[(y*n+x)*4+k]=values[((y+(k>>1))%n)*n+(x+(k&1))%n];
- gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n,n,0,gl.RGBA,gl.FLOAT,corners);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);}
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n,n,0,gl.RGBA,gl.FLOAT,corners);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);}
 function upload(vertices,indices,sizes){const vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
  const stride=sizes.reduce((a,b)=>a+b)*4;let off=0;sizes.forEach((s,i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,stride,off);off+=s*4;});
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(indices),gl.STATIC_DRAW);gl.bindVertexArray(null);return{vao,count:indices.length};}
@@ -592,8 +608,14 @@ meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
+const SCALAR_UNIFORMS=['uTime','uKick','uSnare','uHat','uWaves','uWeather','uDensity','uBass','uRoll','uTension','uCurl','uTwist','uMel','uNight','uBolt','uScatter','uDrain','uFocal','uSwell','uSeal','uNumber'];
 function compileProgram(vertex,fragment){const p=gl.createProgram();for(const[type,src]of[[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s)+src.slice(-500));gl.attachShader(p,s);}
- gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));const cache={};return{program:p,at:n=>cache[n]??=gl.getUniformLocation(p,n)};}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+ const cache={},at=n=>cache[n]??=gl.getUniformLocation(p,n);
+ gl.useProgram(p);const lN=at('uNoise'),lS=at('uStrip');if(lN)gl.uniform1i(lN,4);if(lS)gl.uniform1i(lS,5);
+ const scalars=[];for(const n of SCALAR_UNIFORMS){const l=at(n);if(l)scalars.push([l,n]);}
+ const loc={uTheme:at('uTheme'),uRes:at('uRes'),uOut:at('uOut'),uShift:at('uShift'),uCam:at('uCam'),uView:at('uView'),uLightCenter:at('uLightCenter'),uLight:at('uLight'),uStamp:at('uStamp'),uPal:at('uPal'),uShadowPass:at('uShadowPass')};
+ return{program:p,at,scalars,loc,frameId:-1};}
 const geometryProgram=(ids,def='')=>compileProgram(text('common')+def+ids.map(text).join('')+text('vsMain'),text('common')+def+text('fsGeo'));
 const FULL=`#version 300 es
 void main(){gl_Position=vec4(vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1),0,1);}`,screenProgram=(ids,def='')=>compileProgram(FULL,text('common')+def+ids.map(text).join(''));
@@ -616,7 +638,19 @@ function resize(){const cw=Math.round(innerWidth*devicePixelRatio),ch=Math.round
  BW=Math.max(2,W>>2);BH=Math.max(2,H>>2);allocate(bloomTex,bloomFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,BW,BH);}
 // ---------- rendering one moment of the song ----------
 const LIGHT=norm([.78,.56,.12]),lightRight=norm(cross([0,1,0],LIGHT)),lightUp=cross(LIGHT,lightRight);
-function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan,z=zAt(time),bar=song.bar,at=k=>cueAt(C[k],time);updateStrip(plan,time);
+const uCamBuf=new Float32Array(3),uViewBuf=new Float32Array(9),uLightBuf=new Float32Array([...lightRight,...lightUp,...LIGHT]),uCenterBuf=new Float32Array(3),uStampBuf=new Float32Array(6),uPalBuf=new Float32Array(30);
+const uPlaceBuf=new Float32Array(40*4),uSizeBuf=new Float32Array(40*4),uTurnBuf=new Float32Array(40*3),uInstBuf=new Float32Array(24*4),uSpinBuf=new Float32Array(24),uSpineBuf=new Float32Array(40*4);
+let frameId=0,warmedUp=false;
+function warmupPipelines(){if(warmedUp)return;warmedUp=true;gl.viewport(0,0,2,2);gl.disable(gl.DEPTH_TEST);
+ for(let i=0;i<4;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,gFbo);
+ for(const k in programs){const pg=programs[k];gl.useProgram(pg.program);if(pg.loc.uRes)gl.uniform2f(pg.loc.uRes,W,H);if(k==='spine')gl.uniform1i(pg.at('uCountS'),2);if(k==='claw')gl.uniform1f(pg.at('uCount'),1);
+  const m=k==='ground'?ground:k==='wave'||k==='cave'?waveMesh:k==='claw'?meshes.claw:k==='foam'?meshes.bead:k==='spine'?meshes.dragonBody:k==='petal'?meshes.petal:meshes.sphere;gl.bindVertexArray(m.vao);gl.drawElementsInstanced(gl.TRIANGLES,3,gl.UNSIGNED_INT,0,1);}
+ gl.bindVertexArray(emptyVao);
+ for(const[pg,fbo]of[[citySkyProg,skyFbo],[shadings[0],sheetFbo],[shadings[1],sheetFbo],[shadings[2],sheet2Fbo],[shadings[3],sheetFbo],[citySSR,ssrFbo],[cityComp,sheetFbo],[bloomProg,bloomFbo],[printings[0],null],[printings[1],null],[printings[2],null],[printings[3],null]]){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.useProgram(pg.program);if(pg.loc.uRes)gl.uniform2f(pg.loc.uRes,W,H);if(pg.loc.uOut)gl.uniform2f(pg.loc.uOut,2,2);gl.drawArrays(gl.TRIANGLES,0,3);}
+ gl.bindVertexArray(null);}
+function render(time){resize();warmupPipelines();frameId++;const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan,z=zAt(time),bar=song.bar,at=k=>cueAt(C[k],time);updateStrip(plan,time);
  const drive=at('drive'),kick=hitEnvelope(song.kicks,time,9)*drive,snare=hitEnvelope(song.snares,time,11)*drive,hat=hitEnvelope(song.hats,time,mixN(7,20,drive))*(.3+.7*drive),waves=at('waves'),bass=mixN(song.signal(song.swellBass,time)*.5,song.signal(song.bass,time),drive)*(.25+.75*drive),melody=song.signal(song.melody,time),tension=at('tension'),curl=at('curl');
  // Run the active events; they fill the lists of actors, bodies and caves for this moment.
  actors=new Map();spines=[];caves=[];bigWave=null;now3={z};const seaThere=q=>cueAt(C.sea,plan.ahead?tAt(q):Math.min(time,tAt(q))),base={t:time,z,zAt,k:kick,s:snare,h:hat,b:bass,m:melody,T:tension,beat:song.beat,bar,song},shift={x:0,y:0,roll:0};
@@ -625,41 +659,60 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  const barrel=Math.max(0,...plan.barrels.map(b=>smooth(b.from-.9,b.from+.4,time)*(1-smooth(b.to-.6,b.to+.8,time)))),passed=plan.drops.filter(d=>d<=time),punch=passed.length?Math.exp(-(time-passed.at(-1))*1.3):0;
  const cam=[path(z)+shift.x+.16*shake*Math.sin(time*61),shift.y+.22*shake*Math.sin(time*53)+9.6+.8*Math.sin(time*.23)*(1-barrel)+2.2*barrel+1.6*waves*(1-barrel)*Math.sin(time*.6),z];
  const fwd=norm(sub([path(z+34),cam[1]+2.4-1.5*barrel,z+34],cam)),roll=(path(z+30)-path(z))*-.012+waves*.05*Math.sin(time*1.1)+barrel*.10*Math.sin(time*.9)+shift.roll+.010*shake*Math.sin(time*47),right=norm(cross([Math.sin(-roll),Math.cos(roll),0],fwd)),up=cross(fwd,right);
- const look=THEME.palettes[palette],pal=look.pal,stamps=C.stamps.map(s=>cueAt(s,time)),weather=at('storm')>.5&&look.weather===0?2:look.weather;
+ const look=THEME.palettes[palette],pal=look.pal,weather=at('storm')>.5&&look.weather===0?2:look.weather;
+ for(let i=0;i<6;i++)uStampBuf[i]=cueAt(C.stamps[i],time);
+ for(let i=0;i<10;i++){uPalBuf[i*3]=pal[i][0];uPalBuf[i*3+1]=pal[i][1];uPalBuf[i*3+2]=pal[i][2];}
+ uCamBuf[0]=cam[0];uCamBuf[1]=cam[1];uCamBuf[2]=cam[2];
+ uViewBuf[0]=right[0];uViewBuf[1]=right[1];uViewBuf[2]=right[2];uViewBuf[3]=up[0];uViewBuf[4]=up[1];uViewBuf[5]=up[2];uViewBuf[6]=fwd[0];uViewBuf[7]=fwd[1];uViewBuf[8]=fwd[2];
  const jolt=Math.min(1.5,C.presses.reduce((s,on)=>s+(time>on?Math.exp(-(time-on)*4):0),0)),k=H/900,texel=2*170/SHADOW;
- const c0=[cam[0]+fwd[0]*105,8,cam[2]+fwd[2]*105],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],snap=v=>Math.round(v/texel)*texel,a=snap(dot(c0,lightRight)),b=snap(dot(c0,lightUp)),d=dot(c0,LIGHT),center=[0,1,2].map(i=>lightRight[i]*a+lightUp[i]*b+LIGHT[i]*d);
- const density=at('density'),values={uTime:time,uKick:kick,uSnare:snare,uHat:hat,uWaves:waves,uWeather:weather,uDensity:density,uBass:bass,uRoll:at('roll'),uTension:tension,uCurl:curl,uTwist:curl*(.0035+.004*Math.sin(time*.5)),uMel:melody,uNight:at('night'),uBolt:Math.max(bolt,at('storm')>.5?snare:0),uScatter:scatter,uDrain:at('drain'),uFocal:1.22-.20*barrel-.24*punch+.26*tension+.03*kick,uSwell:.35+1.0*waves,uSeal:smooth(1.5,2.1,time)*(1-smooth(song.duration-2.5,song.duration-1,time)),uNumber:Math.min(3,1+passed.length)};
- let u;const use=prog=>{gl.useProgram(prog.program);u=prog.at;gl.uniform1i(u('uTheme'),theme);gl.uniform2f(u('uRes'),W,H);gl.uniform2f(u('uOut'),canvas.width,canvas.height);gl.uniform2f(u('uShift'),(1.3+jolt*9)*k,(-1+jolt*4)*k);gl.uniform3fv(u('uCam'),cam);gl.uniformMatrix3fv(u('uView'),false,[...right,...up,...fwd]);
-  gl.uniform3fv(u('uLightCenter'),center);gl.uniformMatrix3fv(u('uLight'),false,[...lightRight,...lightUp,...LIGHT]);gl.uniform1fv(u('uStamp'),stamps);gl.uniform3fv(u('uPal'),pal.flat());for(const n in values)gl.uniform1f(u(n),values[n]);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.uniform1i(u('uNoise'),4);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.uniform1i(u('uStrip'),5);};
- const drawMesh=(mesh,count=1)=>{gl.bindVertexArray(mesh.vao);gl.drawElementsInstanced(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0,count);};
+ const c0=[cam[0]+fwd[0]*105,8,cam[2]+fwd[2]*105],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],snap=v=>Math.round(v/texel)*texel,a=snap(dot(c0,lightRight)),b=snap(dot(c0,lightUp)),d=dot(c0,LIGHT);
+ uCenterBuf[0]=lightRight[0]*a+lightUp[0]*b+LIGHT[0]*d;uCenterBuf[1]=lightRight[1]*a+lightUp[1]*b+LIGHT[1]*d;uCenterBuf[2]=lightRight[2]*a+lightUp[2]*b+LIGHT[2]*d;
+ const density=at('density'),shiftX=(1.3+jolt*9)*k,shiftY=(-1+jolt*4)*k;
+ const values={uTime:time,uKick:kick,uSnare:snare,uHat:hat,uWaves:waves,uWeather:weather,uDensity:density,uBass:bass,uRoll:at('roll'),uTension:tension,uCurl:curl,uTwist:curl*(.0035+.004*Math.sin(time*.5)),uMel:melody,uNight:at('night'),uBolt:Math.max(bolt,at('storm')>.5?snare:0),uScatter:scatter,uDrain:at('drain'),uFocal:1.22-.20*barrel-.24*punch+.26*tension+.03*kick,uSwell:.35+1.0*waves,uSeal:smooth(1.5,2.1,time)*(1-smooth(song.duration-2.5,song.duration-1,time)),uNumber:Math.min(3,1+passed.length)};
+ let u,curProg=null,curVao=null;
+ const use=prog=>{if(curProg!==prog){gl.useProgram(prog.program);curProg=prog;}u=prog.at;
+  if(prog.frameId===frameId)return;prog.frameId=frameId;const L=prog.loc;
+  if(L.uTheme)gl.uniform1i(L.uTheme,theme);if(L.uRes)gl.uniform2f(L.uRes,W,H);if(L.uOut)gl.uniform2f(L.uOut,canvas.width,canvas.height);if(L.uShift)gl.uniform2f(L.uShift,shiftX,shiftY);
+  if(L.uCam)gl.uniform3fv(L.uCam,uCamBuf);if(L.uView)gl.uniformMatrix3fv(L.uView,false,uViewBuf);if(L.uLightCenter)gl.uniform3fv(L.uLightCenter,uCenterBuf);if(L.uLight)gl.uniformMatrix3fv(L.uLight,false,uLightBuf);
+  if(L.uStamp)gl.uniform1fv(L.uStamp,uStampBuf);if(L.uPal)gl.uniform3fv(L.uPal,uPalBuf);
+  for(const[loc,name]of prog.scalars)gl.uniform1f(loc,values[name]);};
+ const drawMesh=(mesh,count=1)=>{if(curVao!==mesh.vao){gl.bindVertexArray(mesh.vao);curVao=mesh.vao;}gl.drawElementsInstanced(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0,count);};
  const nearby=(list,ahead=430)=>list.filter(o=>o[0]>z-70&&o[0]<z+ahead);
- const placed=(name,list,mesh=name)=>{if(!list.length)return;const pg=programs[name];use(pg);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uInst'),list.flatMap(x=>x.slice(0,4)));gl.uniform1fv(u('uSpin'),list.map(x=>x[4]));drawMesh(meshes[mesh],list.length);};
- const slope=q=>Math.atan2(path(q+1)-path(q-1),2);let shadowPass=false;
+ const placed=(name,list,mesh=name)=>{const n=Math.min(list.length,24);if(!n)return;const pg=programs[name];use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);
+  for(let i=0;i<n;i++){const x=list[i],j=i*4;uInstBuf[j]=x[0];uInstBuf[j+1]=x[1];uInstBuf[j+2]=x[2];uInstBuf[j+3]=x[3];uSpinBuf[i]=x[4];}
+  gl.uniform4fv(u('uInst'),uInstBuf,0,n*4);gl.uniform1fv(u('uSpin'),uSpinBuf,0,n);drawMesh(meshes[mesh],n);};
+ const slope=q=>Math.atan2(path(q+1)-path(q-1),2);
+ const waveList=(waves>.001||bigWave)?(()=>{const list=(waves>.001?nearby(plan.waves,300):[]).map(o=>{const giant=o[6]>4;let rise=waves*(1-smooth(130,280,o[0]-z));
+   if(giant){const B=plan.barrels.find(x=>x.mid===o[0]);rise=waves*smooth(B.from-1.9*bar,B.from-.3*bar,time)*(1-smooth(B.to+1,B.to+3,time));}
+   else if(cueAt(C.sea,plan.ahead?tAt(o[0]):Math.min(time,tAt(o[0])))<.75)rise=0;return[o.slice(0,4),[o[4],o[5],o[6],rise],o];}).filter(w=>w[1][3]>.03);if(bigWave)list.push(bigWave);return list;})():null;
+ const inBarrel=q=>plan.barrels.some(x=>tAt(q)>x.from-2&&tAt(q)<x.to+2);
+ const gateList=plan.gates.filter(g=>g.z>z-30&&g.z<z+430&&(g.born===undefined||time>=g.born)).slice(0,24).map(g=>[path(g.z),(g.size>1?-1:-.5)-(g.born===undefined?0:30*(1-smooth(0,.7,time-g.born))),g.z,g.size,slope(g.z)]);
+ const boats=[],pagodas=[];for(let i=Math.floor((z-70)/64);i*64<z+430;i++){const q=i*64+30*random(i,11);if(i>1&&seaThere(q)>.8&&!inBarrel(q)){const s=random(i,12)<.5?-1:1;boats.push([path(q)+s*(12+8*random(i,13)),0,q,.9+.3*random(i,14),slope(q)+.5*s+.15*Math.sin(time*.5+i)]);}}
+ for(let i=Math.floor((z-70)/190);i*190<z+430;i++){const q=i*190+80*random(i,21);if(seaThere(q)<.3)pagodas.push([path(q)+(random(i,22)<.5?-1:1)*(36+9*random(i,23)),0,q,1.4+.4*random(i,24),.5]);}
+ const seaNowVal=at('sea');
+ let shadowPass=false;
  const scene=()=>{
-  if(waves>.001||bigWave){const list=(waves>.001?nearby(plan.waves,300):[]).map(o=>{const giant=o[6]>4;let rise=waves*(1-smooth(130,280,o[0]-z));
-    if(giant){const B=plan.barrels.find(x=>x.mid===o[0]);rise=waves*smooth(B.from-1.9*bar,B.from-.3*bar,time)*(1-smooth(B.to+1,B.to+3,time));}
-    else if(cueAt(C.sea,plan.ahead?tAt(o[0]):Math.min(time,tAt(o[0])))<.75)rise=0;return[o.slice(0,4),[o[4],o[5],o[6],rise],o];}).filter(w=>w[1][3]>.03);if(bigWave)list.push(bigWave);
-   const size=o=>Math.round(o[4]*3.4);for(const[name,mesh,count]of[['wave',waveMesh,()=>1],['claw',meshes.claw,o=>size(o)],['foam',meshes.bead,o=>size(o)]]){if(shadowPass&&name==='foam')continue;use(programs[name]);gl.uniform1i(u('uShadowPass'),shadowPass);for(const[A,B,o]of list){gl.uniform4fv(u('uWaveA'),A);gl.uniform4fv(u('uWaveB'),B);gl.uniform1f(u('uCount'),count(o));drawMesh(mesh,count(o));}}}
-  use(theme===2?programs.tower:programs.tree);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.tree],28*(shadowPass?26:34));
-  const inBarrel=q=>plan.barrels.some(x=>tAt(q)>x.from-2&&tAt(q)<x.to+2);
-  placed('torii',plan.gates.filter(g=>g.z>z-30&&g.z<z+430&&(g.born===undefined||time>=g.born)).slice(0,24).map(g=>[path(g.z),(g.size>1?-1:-.5)-(g.born===undefined?0:30*(1-smooth(0,.7,time-g.born))),g.z,g.size,slope(g.z)]),THEME.gate);
-  const boats=[],pagodas=[];for(let i=Math.floor((z-70)/64);i*64<z+430;i++){const q=i*64+30*random(i,11);if(i>1&&seaThere(q)>.8&&!inBarrel(q)){const s=random(i,12)<.5?-1:1;boats.push([path(q)+s*(12+8*random(i,13)),0,q,.9+.3*random(i,14),slope(q)+.5*s+.15*Math.sin(time*.5+i)]);}}
-  for(let i=Math.floor((z-70)/190);i*190<z+430;i++){const q=i*190+80*random(i,21);if(seaThere(q)<.3)pagodas.push([path(q)+(random(i,22)<.5?-1:1)*(36+9*random(i,23)),0,q,1.4+.4*random(i,24),.5]);}
-  for(const[name,all]of actors)for(let o=0;o<all.length;o+=40){const list=all.slice(o,o+40);use(programs.actor);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uPlace'),list.flatMap(a=>a.slice(0,4)));gl.uniform4fv(u('uSize'),list.flatMap(a=>a.slice(4,8)));gl.uniform3fv(u('uTurn'),list.flatMap(a=>a.slice(8,11)));drawMesh(meshes[name],list.length);}
-  for(const[name,points]of spines){use(programs.spine);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uSpine'),points.flat());gl.uniform1i(u('uCountS'),points.length);drawMesh(meshes[name]);}
-  for(const v of caves){use(programs.cave);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uCave'),v);drawMesh(waveMesh);}
+  if(waveList&&waveList.length){const size=o=>Math.round(o[4]*3.4);for(const[name,mesh,count]of[['wave',waveMesh,()=>1],['claw',meshes.claw,o=>size(o)],['foam',meshes.bead,o=>size(o)]]){if(shadowPass&&name==='foam')continue;const pg=programs[name];use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);const lA=u('uWaveA'),lB=u('uWaveB'),lC=u('uCount');for(const[A,B,o]of waveList){const cnt=count(o);gl.uniform4fv(lA,A);gl.uniform4fv(lB,B);if(lC)gl.uniform1f(lC,cnt);drawMesh(mesh,cnt);}}}
+  {const pg=theme===2?programs.tower:programs.tree;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);drawMesh(meshes[THEME.tree],28*(shadowPass?26:34));}
+  placed('torii',gateList,THEME.gate);
+  if(actors.size){const pg=programs.actor;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);const lP=u('uPlace'),lS=u('uSize'),lT=u('uTurn');
+   for(const[name,all]of actors){const mesh=meshes[name];for(let o=0;o<all.length;o+=40){const n=Math.min(40,all.length-o);for(let i=0;i<n;i++){const a=all[o+i],j4=i*4,j3=i*3;uPlaceBuf[j4]=a[0];uPlaceBuf[j4+1]=a[1];uPlaceBuf[j4+2]=a[2];uPlaceBuf[j4+3]=a[3];uSizeBuf[j4]=a[4];uSizeBuf[j4+1]=a[5];uSizeBuf[j4+2]=a[6];uSizeBuf[j4+3]=a[7];uTurnBuf[j3]=a[8];uTurnBuf[j3+1]=a[9];uTurnBuf[j3+2]=a[10];}
+    gl.uniform4fv(lP,uPlaceBuf,0,n*4);gl.uniform4fv(lS,uSizeBuf,0,n*4);gl.uniform3fv(lT,uTurnBuf,0,n*3);drawMesh(mesh,n);}}}
+  if(spines.length){const pg=programs.spine;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);const lS=u('uSpine'),lC=u('uCountS');
+   for(const[name,points]of spines){const n=Math.min(40,points.length);for(let i=0;i<n;i++){const pt=points[i],j=i*4;uSpineBuf[j]=pt[0];uSpineBuf[j+1]=pt[1];uSpineBuf[j+2]=pt[2];uSpineBuf[j+3]=pt[3];}gl.uniform4fv(lS,uSpineBuf,0,n*4);gl.uniform1i(lC,n);drawMesh(meshes[name]);}}
+  if(caves.length){const pg=programs.cave;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);const lC=u('uCave');for(const v of caves){gl.uniform4fv(lC,v);drawMesh(waveMesh);}}
   placed('boat',boats,THEME.boat);placed('pagoda',pagodas,THEME.landmark);
-  use(programs.crane);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.flyer],7);
-  use(programs.ground);gl.uniform1i(u('uShadowPass'),shadowPass);
-  const seaOrder=!shadowPass&&theme!==3&&at('sea')>.5?[1,0]:[0,1];
-  for(const sea of seaOrder){if(sea&&(shadowPass||theme===3))continue;gl.uniform1i(u('uSea'),sea);let hole=[1,1,-1,-1].map(v=>v*1e9);for(let L=0;L<4;L++){const s=.8*2**L,g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(u('uOrigin'),ox,oz);gl.uniform1f(u('uCell'),s);gl.uniform4fv(u('uHole'),hole);if(!(shadowPass&&L===3))drawMesh(L?groundRing:ground);const r=N_GRID/2*s;hole=[ox-r,oz-r,ox+r,oz+r];}}
+  {const pg=programs.crane;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);drawMesh(meshes[THEME.flyer],7);}
+  {const pg=programs.ground;use(pg);if(pg.loc.uShadowPass)gl.uniform1i(pg.loc.uShadowPass,shadowPass);const lSea=u('uSea'),lOrig=u('uOrigin'),lCell=u('uCell'),lHole=u('uHole');
+   const seaOrder=!shadowPass&&theme!==3&&seaNowVal>.5?[1,0]:[0,1];
+   for(const sea of seaOrder){if(sea&&(shadowPass||theme===3))continue;gl.uniform1i(lSea,sea);let hx0=1e9,hz0=1e9,hx1=-1e9,hz1=-1e9;for(let L=0;L<4;L++){const s=.8*(1<<L),g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(lOrig,ox,oz);gl.uniform1f(lCell,s);gl.uniform4f(lHole,hx0,hz0,hx1,hz1);if(!(shadowPass&&L===3))drawMesh(L?groundRing:ground);const r=N_GRID/2*s;hx0=ox-r;hz0=oz-r;hx1=ox+r;hz1=oz+r;}}}
   if(!shadowPass){if(theme<2){use(programs.cloud);drawMesh(meshes.sphere,4*5*5);use(programs.fuji);drawMesh(meshes.fuji);}const n=Math.floor(density*(weather===2?1300:weather===1?1500:900));if(n){use(programs.petal);drawMesh(meshes.petal,n);}}};
  for(let i=0;i<4;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
  if(shadings[theme].at('uShadow')){shadowPass=true;gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFbo);gl.viewport(0,0,SHADOW,SHADOW);gl.clear(gl.DEPTH_BUFFER_BIT);scene();}
  shadowPass=false;gl.bindFramebuffer(gl.FRAMEBUFFER,gFbo);gl.viewport(0,0,W,H);for(const i of[0,1])gl.clearBufferfv(gl.COLOR,i,[0,0,0,0]);gl.clear(gl.DEPTH_BUFFER_BIT);scene();
- gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(emptyVao);
- const screen=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);use(prog);gl.uniform2f(u('uOut'),w,h);inputs.forEach(([n,t],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u(n),i);});gl.drawArrays(gl.TRIANGLES,0,3);};
+ gl.disable(gl.DEPTH_TEST);if(curVao!==emptyVao){gl.bindVertexArray(emptyVao);curVao=emptyVao;}
+ const screen=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);use(prog);if(prog.loc.uOut)gl.uniform2f(prog.loc.uOut,w,h);for(let i=0;i<inputs.length;i++){const[n,t]=inputs[i],loc=u(n);if(loc){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(loc,i);}}gl.drawArrays(gl.TRIANGLES,0,3);};
  if(theme===2){screen(citySkyProg,skyFbo,1024,256,[]);
   if(curl<.01){screen(shadings[2],sheet2Fbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSky',skyTex]]);screen(citySSR,ssrFbo,HW,HH,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex],['uSky',skyTex]]);screen(cityComp,sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex],['uSSR',ssrTex]]);}
   else screen(shadings[2],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSky',skyTex]]);}
@@ -692,8 +745,8 @@ addEventListener('keydown',e=>{if(!song)return;if(e.key==='t')setTheme((theme+1)
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)try{await loadSong(await f.arrayBuffer(),f.name.replace(/\.[^.]+$/,''))}catch(x){$('start').textContent='Could not read that file: '+x.message}});
 const served=location.protocol.startsWith('http'),ready=served?Promise.resolve():loadTestSong();
 if(served){goLive();connectToListener(showWaiting);}
-let manual=false,last=performance.now(),sum=0,frames=0;
-requestAnimationFrame(function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;if(!song||manual)return;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(avg>23&&scale>.5){scale=Math.max(.5,scale*.88);ceiling=scale;}else if(avg<17.5){ceiling*=1.004;if(scale<Math.min(1.25,ceiling*.97))scale=Math.min(1.25,scale*1.05);}sum=frames=0;}}
- if(isLive()){const t=advanceLive(plans[1],dt/1000);render(t);nowLabel.textContent=[SCENES[plans[1].sceneAt(t)?.name]?.label,ears.heard?.sure?Math.round(60/song.beat)+' BPM':''].filter(Boolean).join(' · ');return;}
- const t=position();render(t);head.style.left=t/song.duration*100+'%';nowLabel.textContent=plans[mode].scenes.filter(s=>s.from<=t&&t<s.to).map(s=>SCENES[s.name]?.label).join(' + ');});
+let manual=false,last=performance.now(),sum=0,frames=0,lastLabel='';
+requestAnimationFrame(function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;if(!song||manual)return;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(avg>20&&scale>.5){scale=Math.max(.5,scale*.90);ceiling=scale;}else if(avg<17.2){ceiling*=1.005;if(scale<Math.min(1.5,ceiling*.97))scale=Math.min(1.5,scale*1.05);}sum=frames=0;}}
+ if(isLive()){const t=advanceLive(plans[1],dt/1000);render(t);const lbl=[SCENES[plans[1].sceneAt(t)?.name]?.label,ears.heard?.sure?Math.round(60/song.beat)+' BPM':''].filter(Boolean).join(' · ');if(lbl!==lastLabel){nowLabel.textContent=lastLabel=lbl;}return;}
+ const t=position();render(t);head.style.left=(t/song.duration*100).toFixed(2)+'%';const lbl=plans[mode].scenes.filter(s=>s.from<=t&&t<s.to).map(s=>SCENES[s.name]?.label).join(' + ');if(lbl!==lastLabel){nowLabel.textContent=lastLabel=lbl;}});
 </script></html>

@@ -136,6 +136,23 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
 - **Scale 1.0**: City med GPU `3.54 → 3.37 ms`, `shade` `1.88 → 1.57 ms` (-16%)
 - **Scale 1.5**: City med GPU `6.91 → 5.91 ms` (-14%), `shade` `4.26 → 3.38 ms` (-21%), worst GPU `7.97 → 7.00 ms`
 
+### 8. Engine CPU, event-start hitch removal, WebGL state caching, and `live.js` (`world.html`, `live.js`)
+- Precomputed `song.peaks` in `addSignals()` via `Float32Array.sort()` so `city.js`'s `bandLevel()` no longer sorts 5 boxed 24k arrays mid-frame on first `equaliser` draw (eliminated the 31–56 ms `mechs` start hitch).
+- Cached `updateStrip()` per plan (eliminated 2,048 binary searches/frame in offline mode and redundant past `tAt()` binary searches in live mode; fill ahead cells with `(seaNow, relNow)` directly).
+- Added per-frame program uniform dirty tracking (`frameId`), active-only uniform upload lists (no `uniform*(null, ...)` calls), permanent `TEXTURE4`/`TEXTURE5` binding for `noiseTex`/`stripTex`, pre-allocated `Float32Array` buffers (zero `flatMap`/`flat`/`slice` allocations per draw), hoisted `waveList`/`gateList`/`boats`/`pagodas` out of `scene()` so they aren't computed twice per frame, and hoisted `use(programs.actor/spine/cave)` outside batch loops.
+- Added startup 2×2 pipeline warmup (`warmupPipelines()`) so ANGLE/NVIDIA compiles all shader/FBO combos up front rather than mid-song.
+- Disabled `preserveDrawingBuffer` (works cleanly with `shoot-world.mjs` synchronous `drawImage`), guarded `nowLabel` DOM writes against redundant updates, and raised the adaptive render scale cap from `1.25` to `1.5` (with a tighter `20 ms` downscale threshold).
+- In `live.js`: trimmed unbounded `song.kicks/snares/hats/surprises` history in `takeHeard()`, and hoisted barrel `zAt` bounds out of `Journey.growWaves()`.
+- **Scale 1.0**:
+  - Median CPU: `0.8–1.1 ms → 0.2–0.3 ms` (3–4× faster across all 4 worlds)
+  - City med GPU `3.37 → 3.01 ms`, worst start `39.10 ms → 4.70 ms` (-88%)
+  - Space `shadow` `0.72 → 0.32 ms` (-55% from eliminating redundant uniform state flushes)
+- **Scale 1.5**:
+  - Median CPU: `0.8–1.0 ms → 0.2–0.4 ms`
+  - City worst start `41.50 ms → 7.80 ms` (-81%); all 83 events across all 4 worlds now start in `< 9.4 ms` at 2880×1800
+  - Greek `shadow` `0.82 → 0.44 ms`, Space `shadow` `0.79 → 0.39 ms`
+
+
 
 
 
