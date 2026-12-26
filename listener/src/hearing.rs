@@ -13,6 +13,13 @@ pub struct Heard {
     pub beat_state: BeatState,
     pub full: bool,
     pub building: bool,
+    pub build_tension: f32,
+    pub pre_drop: f32,
+    pub drop_impact: f32,
+    pub drop_now: bool,
+    pub switch_up: bool,
+    pub novelty: f32,
+    pub energy: f32,
     pub gain_db: f32,
     /// Slow levels, 0 to 1.
     pub sub: f32,
@@ -70,7 +77,10 @@ impl Hearing {
             self.heard_seconds += dt;
             hits = self.drums.push(&frame);
             beat_state = self.tempo.push(&frame, &hits);
-            self.sections.update(&self.levels, self.tempo.beat_seconds(), self.heard_seconds, dt);
+            self.sections.update(&self.levels, &frame, &hits, self.tempo.beat_seconds(), self.heard_seconds, dt);
+            if self.sections.drop_now || self.sections.switch_up {
+                self.tempo.anchor_phrase(self.sections.event_delay);
+            }
         }
         self.follow_bass_and_melody(&frame);
         let bar = self.tempo.beat_seconds() * 4.;
@@ -81,6 +91,13 @@ impl Hearing {
             beat_state,
             full: self.sections.full,
             building: self.sections.building,
+            build_tension: self.sections.build_tension,
+            pre_drop: self.sections.pre_drop,
+            drop_impact: self.sections.drop_impact,
+            drop_now: self.sections.drop_now,
+            switch_up: self.sections.switch_up,
+            novelty: self.sections.novelty,
+            energy: self.sections.energy,
             gain_db: self.levels.gain_db(),
             sub: ((self.levels.level(SUB, bar / 2., 0.) - 20.) / 28.).clamp(0., 1.),
             relief: relief(&self.levels, bar),
@@ -109,9 +126,10 @@ impl Heard {
     pub fn to_json(&self) -> String {
         let bs = &self.beat_state;
         let mut out = format!(
-            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"beatPhase\":{:.3},\"beat\":{},\"downbeat\":{},\"beatInBar\":{},\"barPhase\":{:.3},\"barCount\":{},\"phrase8\":{:.3},\"phrase16\":{:.3},\"halfTime\":{},\"full\":{},\"build\":{},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
+            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"beatPhase\":{:.3},\"beat\":{},\"downbeat\":{},\"beatInBar\":{},\"barPhase\":{:.3},\"barCount\":{},\"phrase8\":{:.3},\"phrase16\":{:.3},\"halfTime\":{},\"full\":{},\"build\":{},\"buildTension\":{:.3},\"preDrop\":{:.3},\"dropImpact\":{:.3},\"drop\":{},\"switchUp\":{},\"novelty\":{:.3},\"energy\":{:.3},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
             self.music, self.bpm, self.sure_of_tempo, bs.beat_phase, bs.beat, bs.downbeat, bs.beat_in_bar, bs.bar_phase,
-            bs.bar_count, bs.phrase8, bs.phrase16, bs.half_time, self.full, self.building, self.gain_db, self.sub,
+            bs.bar_count, bs.phrase8, bs.phrase16, bs.half_time, self.full, self.building, self.build_tension, self.pre_drop,
+            self.drop_impact, self.drop_now, self.switch_up, self.novelty, self.energy, self.gain_db, self.sub,
             self.relief, self.density, self.bass, self.swell, self.melody
         );
         for (i, level) in self.bands.iter().enumerate() {

@@ -117,13 +117,19 @@ impl Tempo {
         60.0 / self.bpm
     }
 
-    /// Anchors downbeat & phrase origin when a drop or major section entry lands right on beat 1.
-    pub fn anchor_phrase(&mut self) {
-        let nearest = (self.beat_pos.round() as u64 % 4) as usize;
+    /// Anchors downbeat & phrase origin when a drop or major section entry lands,
+    /// compensating for confirmation delay so beat 1 aligns to the physical drop onset.
+    pub fn anchor_phrase(&mut self, delay_seconds: f32) {
+        let delay_beats = (delay_seconds / self.beat_seconds()) as f64;
+        let onset_beat = (self.beat_pos - delay_beats).max(0.0).round() as u64;
+        let nearest = (onset_beat % 4) as usize;
+        // Clear stale build-up snare-roll history and lock a strong downbeat anchor for the new phrase.
         for s in 0..4 {
-            self.slot_anchor[s] *= 0.25;
+            self.slot_kick[s] *= 0.25;
+            self.slot_snare[s] *= 0.25;
+            self.slot_anchor[s] = 0.0;
         }
-        self.slot_anchor[nearest] += 2.5;
+        self.slot_anchor[nearest] = 4.0;
         self.downbeat_slot = nearest;
         self.phrase_origin_bar = self.bar_count;
     }
@@ -148,10 +154,15 @@ impl Tempo {
         let main_pulse = kick_part * 1.15 + snare_part * 1.1 + 0.12 * band_onset;
 
         // Track rhythmic activity; flat pads & pink noise stay below threshold and coast steadily.
-        let inst_act = (perc_onset + 0.22 * (band_onset - 1.8).max(0.0)).min(6.0);
+        let melodic_pulse = if perc_onset > 0.08 || band_onset > 3.2 {
+            0.22 * (band_onset - 2.0).max(0.0)
+        } else {
+            0.0
+        };
+        let inst_act = (perc_onset + melodic_pulse).min(6.0);
         let act_alpha = if inst_act > self.activity { 0.06 } else { 0.008 };
         self.activity += (inst_act - self.activity) * act_alpha;
-        let has_rhythm = self.activity > 0.22;
+        let has_rhythm = self.activity > 0.24;
 
         self.onsets.push_back(onset);
         if self.onsets.len() > TEMPO_WINDOW {
@@ -294,7 +305,7 @@ impl Tempo {
         }
         self.half_time = best_ht;
         for s in 0..4 {
-            self.slot_anchor[s] *= 0.97;
+            self.slot_anchor[s] *= 0.995;
         }
     }
 
