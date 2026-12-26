@@ -11,7 +11,7 @@ function dressLandscape(c,seaThere,{always=[],districts=[]}){
  always.forEach((q,k)=>place(q,400+k*31));districts.forEach((list,d)=>list.forEach((q,k)=>place(q,1400+d*900+k*31,d)));}
 // Common movements.
 const swaying=(c,o,i)=>{o.roll=.05*Math.sin(c.t*1.2+i)+.06*c.b*Math.sin(c.t*19+i);o.pitch=.04*Math.sin(c.t*.9+i*2);},bobbing=(c,o,i)=>{o.y+=.25*Math.sin(c.t*1.1+i);o.roll=.06*Math.sin(c.t*.9+i);};
-const nodding=(c,o,i)=>{const b=Math.sin(Math.PI*c.t/c.beat/2+i);o.pitch=.05*b;o.s[1]*=1+.03*b*(.3+c.k);},hopping=(c,o,i)=>{o.y+=.7*Math.abs(Math.sin(Math.PI*c.t/c.beat/2+i))*(.25+c.k+c.b);};
+const nodding=(c,o,i)=>{const b=Math.sin(Math.PI*c.beats/2+i);o.pitch=.05*b;o.s[1]*=1+.03*b*(.3+c.k);},hopping=(c,o,i)=>{o.y+=.7*Math.abs(Math.sin(Math.PI*c.beats/2+i))*(.25+c.k+c.b);};
 const walking=(speed)=>(c,o,i,r)=>{const way=r(9)<.5?1:-1;o.z+=((c.t*speed*way+r(8)*20)%20);o.x+=path(o.z)-path(o.z-0);o.yaw=slopeAt(o.z)+(way>0?Math.PI:0);o.y+=.12*Math.abs(Math.sin(c.t*4+i));o.roll=.05*Math.sin(c.t*4+i);};
 const flying=(radius,speed)=>(c,o,i)=>{const a=c.t*speed+i*2;o.x+=radius*Math.cos(a);o.z+=radius*Math.sin(a);o.yaw=-a;o.roll=.3;o.y+=2*Math.sin(a*.7);};
 const roofed=(b,y,w,d,h,mat,over=1.25,curve=.35)=>{for(const s of[-1,1])b.surface(8,4,mat,(u,v)=>{const x=(u*2-1);return[x*w*over*(1-.12*(1-v)),y+h*(1-v)**1.25+curve*v*v*Math.abs(x)**3,s*d*over*v]},()=>[0,y-9,0]);b.box([0,y+h,0],[w*over*.9,.14,.16],mat);};
@@ -126,7 +126,7 @@ build('greenhouse',b=>{b.surface(18,6,M.hull,(u,v)=>{const a=u*Math.PI,z=(v*2-1)
 build('alienPal',b=>{b.blob([0,.8,0],[.34,.55,.30],M.plant,10,8);b.blob([0,1.75,0],[.52,.46,.44],M.plant,12,9);for(const s of[-1,1]){b.blob([s*.20,1.78,-.36],[.15,.20,.10],M.ink,8,6);b.tube([[s*.3,1.05,0],[s*.65,1.35,-.1],[s*.75,1.95,-.15]],[.08,.07,.07],M.plant,5);b.blob([s*.76,2.05,-.15],[.13,.13,.13],M.neonB,6,5);b.tube([[s*.16,.4,0],[s*.2,0,0]],[.1,.1],M.plant,5);b.tube([[s*.2,2.1,0],[s*.32,2.6,-.05]],[.04,.03],M.plant,4);b.blob([s*.33,2.68,-.05],[.10,.10,.10],M.neonC,6,5);}});
 build('spaceJunk',b=>{b.box([0,0,0],[1.4,.12,.9],M.neonA);b.box([1.9,.1,.2],[.5,.4,.5],M.hull);b.tube([[-1.4,0,0],[-2.8,.5,.4]],[.10,.06],M.metal,4);b.box([-.5,.9,1.2],[.4,.4,.2],M.metal);});
 const flagWave=(c,o,i)=>{o.a=.5+.5*Math.sin(c.t*3+i);},geyser=(c,o,i,r)=>{const u=(c.t*.23+r(8))%1;if(u<.5)for(let j=0;j<7;j++){const q=u*2-j*.06;if(q>0)add('spark',o.x+Math.sin(j*3+i)*q*2,1+22*q-16*q*q,o.z+Math.cos(j*5+i)*q*2,.7*(1-q)+.15,0,0,0,1,1-q);}};
-const waving=(c,o,i)=>{hopping(c,o,i);o.roll=.14*Math.sin(Math.PI*c.t/c.beat/2+i);},adrift=(c,o,i,r)=>{o.y=-3+27*r(8);o.yaw=c.t*.2+i;o.pitch=c.t*.15+i*2;o.roll=i;};
+const waving=(c,o,i)=>{hopping(c,o,i);o.roll=.14*Math.sin(Math.PI*c.beats/2+i);},adrift=(c,o,i,r)=>{o.y=-3+27*r(8);o.yaw=c.t*.2+i;o.pitch=c.t*.15+i*2;o.roll=i;};
 const SPACE_LAND={always:[
   {n:'crystalCluster',step:17,near:9,far:32,s:[.5,1.1],both:true,chance:.45},{n:'tendril',step:19,near:9,far:30,s:[.7,1.2],both:true,chance:.45,move:swaying},{n:'boulder',step:4,near:7.5,far:32,s:[.3,1.3],both:true,reach:140},{n:'spaceJunk',step:17,near:9,far:38,s:[1,1.9],on:'sea',ground:0,both:true,move:adrift},{n:'satellite',step:60,near:16,far:34,s:[.9,1.4],on:'sea',ground:0,move:adrift},{n:'alienPal',step:47,near:7.2,far:9,s:[1.1,1.3],face:'camera',move:waving}],
  districts:[

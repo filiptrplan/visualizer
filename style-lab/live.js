@@ -30,7 +30,7 @@ class Flight {
 class Journey {
   constructor(song, seed) {
     const flight = new Flight(), names = ['waves', 'sea', 'relief', 'density', 'storm', 'tension', 'night', 'curl', 'drain', 'drive', 'roll'];
-    Object.assign(this, { name: 'Live', ahead: false, song, flight, zAt: flight.expect(), gates: [], barrels: [], drops: [], waves: [], waveSpots: [], steps: 0, state: 0, nextGate: null });
+    Object.assign(this, { name: 'Live', ahead: false, song, flight, zAt: flight.expect(), gates: [], barrels: [], drops: [], waves: [], waveSpots: [], steps: 0, state: 0, nextGate: null, lastSwitchAt: -99 });
     flight.zAt = this.zAt; this.tAt = z => flight.timeAt(z);
     this.cues = Object.fromEntries(names.map(n => [n, new Curve()])); this.cues.stamps = Array.from({ length: 6 }, () => new Curve()); this.cues.presses = [];
     this.pressed = Array(6).fill(null); this.lifted = Array(6).fill(null);
@@ -58,42 +58,120 @@ class Journey {
   }
   step(heard) {
     const t = this.now, before = this.state, flight = this.flight; this.state = this.follower.step(t, heard);
-    if (this.state === 3 && before !== 3) this.drops.push(t);
+    const switched = this.state === 3 && ears.pendingSwitch && t - this.lastSwitchAt > this.song.bar * 6;
+    if (switched) { ears.pendingSwitch = false; this.lastSwitchAt = t; }
+    if ((this.state === 3 && before !== 3) || switched) this.drops.push(t);
     const tension = this.cues.tension.last; flight.step(this.state); this.zAt = flight.zAt = flight.expect(); this.steps++;
-    this.dealer.step(t, this.state); this.settle();
+    const meta = { sure: !!heard.sure, barPhase: this.song.barPhase ?? heard.barPhase ?? 0, downbeat: ears.pendingDownbeat, switchUp: switched };
+    ears.pendingDownbeat = false;
+    this.dealer.step(t, this.state, meta); this.settle();
     // An event that ended early keeps its giant wave only for a moment.
     for (const b of this.barrels) if (t >= b.scene.to) b.to = Math.min(b.to, b.scene.to + .6);
     if (this.scenes.length > 40 || this.scenes[0]?.to < t - 60) { const old = this.scenes.filter(s => s.to < t - 20).length; this.scenes.splice(0, old); this.known -= old; this.barrels = this.barrels.filter(b => b.to > t - 20); }
-    const s = this.sceneAt(t), v = this.curves(t, this.state, s, s, heard.relief, heard.density); for (const k in v) this.cues[k].push(v[k]);
+    const s = this.sceneAt(t), v = this.curves(t, this.state, s, s, heard.relief, heard.density, heard); for (const k in v) this.cues[k].push(v[k]);
     if (s) s.tension = tension;
     for (let b = 0; b < 6; b++) { const up = this.lifted[b], on = this.pressed[b]; let a = on === null ? 0 : clamp01((t - on) / .55); if (up) a = Math.max(a, clamp01((t - up.on) / .55) * (1 - clamp01((t - up.off) / up.fade))); this.cues.stamps[b].push(a); }
-    const bar = this.song.bar; if (this.follower.landAt !== null) { this.nextGate ??= t; if (t >= this.nextGate) { if (this.state === 1) this.gates.push({ z: this.zAt(t) + 90, size: 1, born: t }); this.nextGate = t + 16 * bar; this.gates = this.gates.slice(-12); } }
+    const bar = this.song.bar;
+    if (this.follower.landAt !== null) {
+      this.nextGate ??= t;
+      const onBar = !heard.sure || (this.song.barPhase ?? 0) < .12;
+      if (t >= this.nextGate && (onBar || t >= this.nextGate + bar)) {
+        if (this.state === 1) this.gates.push({ z: this.zAt(t) + 90, size: 1, born: t });
+        this.nextGate = t + 16 * bar; this.gates = this.gates.slice(-12);
+      }
+    }
     this.growWaves(false);
   }
 }
 
 const BANDS = ['sub', 'low', 'mid', 'high', 'air'];
+const LIVE_SIGNALS = [
+  ['bass', 'bass'], ['swellBass', 'swell'], ['melody', 'melody'],
+  ['energyLevel', 'energy'], ['novelty', 'novelty'], ['buildTension', 'buildTension'],
+  ['preDrop', 'preDrop'], ['dropImpact', 'dropImpact'], ['wobble', 'wobble'],
+  ['wobbleRate', 'wobbleRate'], ['tonalHue', 'tonalHue'], ['chordChange', 'chordChange'],
+  ['pitch', 'pitch'], ['vocal', 'vocal'], ['width', 'width'], ['brightness', 'brightness'],
+];
+// Compensates PipeWire capture + SSE transport latency (~15 ms) when predicting beat phase.
+const LIVE_LOOKAHEAD = 0.015;
 // Everything the world needs to know about the music, filled in as it is heard.
-const ears = { heard: null, arrived: -1e9, connected: null, time: 0, pace: 0, song: null };
+const ears = { heard: null, arrived: -1e9, connected: null, time: 0, pace: 0, song: null, pendingDownbeat: false, pendingSwitch: false };
 function hearsMusic() { return !!ears.heard?.music && performance.now() - ears.arrived < 400; }
 function startLiveSong() {
-  const follow = () => ({ value: 0 });
-  ears.time = 0; ears.pace = 0;
-  return ears.song = { live: true, title: 'Live', duration: 1e9, beat: .5, bar: 2, kicks: [], snares: [], hats: [], surprises: [], bass: follow(), swellBass: follow(), melody: follow(), signal: a => a.value, levels: Object.fromEntries(BANDS.map(b => [b, new Curve(60, 1024)])) };
+  const follow = (v = 0) => ({ value: v });
+  ears.time = 0; ears.pace = 0; ears.pendingDownbeat = false; ears.pendingSwitch = false;
+  const song = {
+    live: true, title: 'Live', duration: 1e9, beat: .5, bar: 2, sure: false,
+    beats: 0, beatPhase: 0, barPhase: 0, phrase8: 0, phrase16: 0, beatInBar: 0, barCount: 0,
+    beatPulse: 0, downbeatPulse: 0, halfTime: false, key: 0, minor: false,
+    kicks: [], snares: [], hats: [], surprises: [], switchUps: [],
+    signal: a => a ? a.value : 0,
+    meterAt: () => ({
+      beatPhase: song.beatPhase, barPhase: song.barPhase, phrase8: song.phrase8, phrase16: song.phrase16,
+      beatInBar: song.beatInBar, barCount: song.barCount, beatPulse: song.beatPulse, downbeatPulse: song.downbeatPulse,
+      halfTime: song.halfTime, key: song.key, minor: song.minor, sure: song.sure,
+    }),
+    levels: Object.fromEntries(BANDS.map(b => [b, new Curve(60, 1024)])),
+  };
+  for (const [mine] of LIVE_SIGNALS) song[mine] = follow(mine === 'pitch' ? .5 : 0);
+  return ears.song = song;
 }
 function takeHeard(heard) {
   ears.heard = heard; ears.arrived = performance.now(); const song = ears.song; if (!song || !heard.music || document.hidden) return;
+  const beat = 60 / heard.bpm;
+  song.sure = !!heard.sure;
   // Small tempo corrections are left out, since many things sway in time with the beat.
-  const beat = 60 / heard.bpm; if (heard.sure && Math.abs(beat / song.beat - 1) > .012) { song.beat = beat; song.bar = 4 * beat; }
-  for (const [kind, ago, strength] of heard.hits) { const time = Math.max(0, ears.time - ago);
+  if (heard.sure && Math.abs(beat / song.beat - 1) > .012) { song.beat = beat; song.bar = 4 * beat; }
+  if (heard.downbeat) ears.pendingDownbeat = true;
+  if (heard.switchUp) {
+    ears.pendingSwitch = true;
+    song.switchUps.push({ time: ears.time, strength: 1 });
+    if (song.switchUps.length > 64) song.switchUps.shift();
+  }
+  song.halfTime = !!heard.halfTime;
+  song.key = heard.key ?? 0;
+  song.minor = !!heard.minor;
+  song.barCount = heard.barCount ?? 0;
+  for (const [kind, ago, strength] of heard.hits) {
+    const time = Math.max(0, ears.time - ago);
     if (kind !== 'accents') { const list = song[kind]; list.push({ time, strength }); if (list.length > 512) list.splice(0, list.length - 256); }
-    else if (time - (song.surprises.at(-1)?.time ?? -9) > PACE.surpriseGap) { song.surprises.push({ time, strength }); if (song.surprises.length > 128) song.surprises.splice(0, song.surprises.length - 64); } }
+    else if (time - (song.surprises.at(-1)?.time ?? -9) > PACE.surpriseGap) { song.surprises.push({ time, strength }); if (song.surprises.length > 128) song.surprises.splice(0, song.surprises.length - 64); }
+  }
 }
 // Moves the world on. Without music it glides to a halt, and picks up again when the music does.
 function advanceLive(plan, seconds) {
-  const playing = hearsMusic(), song = ears.song, heard = ears.heard; ears.pace += ((playing ? 1 : 0) - ears.pace) * (1 - Math.exp(-seconds * (playing ? 5 : 2))); if (!playing && ears.pace < .003) ears.pace = 0;
-  ears.time += Math.min(seconds, .25) * ears.pace; if (!heard) return ears.time;
-  const ease = 1 - Math.exp(-seconds * 60); for (const [mine, theirs] of [['bass', 'bass'], ['swellBass', 'swell'], ['melody', 'melody']]) song[mine].value += ((playing ? heard[theirs] : 0) - song[mine].value) * ease;
+  const playing = hearsMusic(), song = ears.song, heard = ears.heard;
+  ears.pace += ((playing ? 1 : 0) - ears.pace) * (1 - Math.exp(-seconds * (playing ? 5 : 2)));
+  if (!playing && ears.pace < .003) ears.pace = 0;
+  ears.time += Math.min(seconds, .25) * ears.pace;
+  if (!heard) return ears.time;
+  const ease = 1 - Math.exp(-seconds * 60);
+  for (const [mine, theirs] of LIVE_SIGNALS) {
+    const raw = heard[theirs] ?? (mine === 'pitch' ? .5 : 0);
+    const target = playing ? raw : (mine === 'pitch' || mine === 'tonalHue' ? song[mine].value : 0);
+    song[mine].value += (target - song[mine].value) * ease;
+  }
+  // Predict beat & bar phase smoothly between 100 Hz listener updates with latency compensation.
+  if (playing && typeof heard.beatPhase === 'number') {
+    const age = Math.min(0.15, Math.max(0, (performance.now() - ears.arrived) / 1000));
+    const look = heard.sure ? LIVE_LOOKAHEAD : 0;
+    const rawBeat = heard.beatPhase + (age + look) / song.beat;
+    const extraBeats = Math.floor(rawBeat);
+    song.beatPhase = rawBeat - extraBeats;
+    song.beatInBar = ((heard.beatInBar ?? 0) + extraBeats) % 4;
+    song.barPhase = (song.beatInBar + song.beatPhase) / 4;
+    song.phrase8 = ((heard.phrase8 ?? 0) + (age + look) / (song.bar * 8)) % 1;
+    song.phrase16 = ((heard.phrase16 ?? 0) + (age + look) / (song.bar * 16)) % 1;
+    // The running beat count glides onto the heard bar position, so everything that sways lands on the beat without jumping.
+    song.beats += seconds * ears.pace / song.beat;
+    if (heard.sure) { const off = song.beatInBar + song.beatPhase - song.beats, turn = off - 4 * Math.round(off / 4); song.beats += turn * (1 - Math.exp(-seconds * 3)); }
+    song.beatPulse = heard.sure ? Math.exp(-song.beatPhase * 6) : 0;
+    song.downbeatPulse = heard.sure ? Math.exp(-song.barPhase * 12) : 0;
+  } else {
+    song.beats += seconds * ears.pace / song.beat;
+    song.beatPulse *= Math.exp(-seconds * 8);
+    song.downbeatPulse *= Math.exp(-seconds * 8);
+  }
   for (const [i, b] of BANDS.entries()) { const c = song.levels[b]; while (c.count / 60 < ears.time) c.push(heard.bands[i]); }
   while (plan.steps / CUE_RATE <= ears.time) plan.step(heard);
   return ears.time;
