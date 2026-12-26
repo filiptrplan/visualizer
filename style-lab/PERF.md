@@ -98,5 +98,40 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - City med GPU: `11.76 → 8.51 ms` (-28%), `gbuffer` `4.34 → 2.36 ms`, `shade` `6.32 → 5.09 ms`
   - Space med GPU: `4.03 → 3.54 ms` (-12%), `ringWorld` `6.57 → 5.27 ms`
 
+### 4. Post-process `print` pass, quarter-res `bloomFbo`, and non-MSAA backbuffer (`world.html`)
+- Disabled unnecessary default-backbuffer MSAA/depth/alpha (`{antialias:false, depth:false, alpha:false}`): the default framebuffer only draws the fullscreen `print` quad (all 3D geometry renders to `gFbo`/`shadowFbo`), so 4× MSAA + resolve was pure waste (-0.35 to -0.45 ms on every world).
+- Moved City/Space 16-tap `bloom()` into a quarter-resolution `bloomFbo` (`W/4 × H/4`), sampled once in `print`.
+- Single-fetch `sheet()` in City/Space (`uSheet.a` is always 0), FXAA contrast early-out on flat pixels, and border/seal/inked guards skipping unused `noise()` calls.
+- Visual check: Theme 1 SSIM 0.9954 (PSNR 42.0 dB), Theme 2 SSIM 0.9952 (PSNR 43.6 dB), Theme 3 SSIM 0.9760 (PSNR 38.4 dB vs baseline, 40.3 dB vs opt3), Theme 4 SSIM 0.9650 (PSNR 36.4 dB, visually identical).
+- **Scale 1.0 (uncontended)**:
+  - Japan med GPU: `3.81 → 3.28 ms` (-14%), `print` `1.80 → 1.34 ms`
+  - Greek med GPU: `3.33 → 2.88 ms` (-14%), `print` `1.78 → 1.29 ms`
+  - City med GPU: `4.86 → 4.01 ms` (-17%), `print` `2.10 → 1.07 ms` (+0.02 ms bloom)
+  - Space med GPU: `2.59 → 1.69 ms` (-35%), `print` `1.97 → 1.06 ms` (+0.03 ms bloom)
+- **Scale 1.5 (uncontended)**:
+  - Japan med GPU: `5.65 → 5.14 ms` (-9%), `worldRoll` `8.66 → 8.55 ms`
+  - Greek med GPU: `5.24 → 4.81 ms` (-8%), `underworld` `7.97 → 7.90 ms`
+  - City med GPU: `8.51 → 7.74 ms` (-9%), worst `9.95 → 8.85 ms`
+  - Space med GPU: `3.54 → 2.65 ms` (-25%), `ringWorld` `5.27 → 4.34 ms`
+
+### 5. Two-pass `shadeCity` SSR + City `inkEdge` skip on neons/far (`world.html`)
+- Split `shadeCity` into primary shading (`sheet2Fbo`) + dedicated wet-surface SSR pass (`citySSR` -> `sheetFbo`) that reads already-shaded pixels from `sheet2Tex` on SSR hit instead of re-evaluating `surfaceAt()` inside the 20-step raymarch loop (eliminates shader bloat and warp divergence).
+- Skipped `inkEdge()` in `shadeCity` on emissive neon tubes (`m == 31..33`) and far pixels (`t >= 160`) when `on == 1`.
+- Reverted an attempted split of `inkEdge()` for sky pixels: deferring `posAt()` behind a branch serialized `norAt`/`posAt` fetches and regressed Japan/Greek `shade` by ~0.11 ms at 1.5x.
+- Visual check: City SSIM 0.9932 (PSNR 45.1 dB) vs single-pass SSR.
+- **Scale 1.0 (uncontended)**:
+  - City med GPU: `4.01 → 3.54 ms` (-12%), `shade` `2.38 → 2.04 ms`, worst GPU `4.75 → 4.18 ms`
+- **Scale 1.5 (uncontended)**:
+  - City med GPU: `7.74 → 7.31 ms` (-6%), `shade` `5.03 → 4.66 ms`, worst GPU `8.85 → 8.55 ms`
+
+### 6. Pre-baked City sky reflection panorama (`1024×256` `skyFbo`) (`world.html`)
+- Pre-rendered City's procedural skyline/smog/searchlights once per frame into a `1024×256` `RGBA8` panorama (`skyTex`), sampled via `skyEnv(r)` for building windows, dark metal, holograms, and SSR misses (keeping direct sky pixels `m < 0.5` procedural and pixel-sharp).
+- Visual check: City SSIM 0.9916 (PSNR 45.9 dB) vs step 5.
+- **Scale 1.0**: City `shade` `2.04 → 1.88 ms`, `ringTunnel` `4.14 → 3.90 ms`
+- **Scale 1.5**: City med GPU `7.31 → 6.91 ms` (-5%), `shade` `4.66 → 4.26 ms`, worst GPU `8.55 → 7.97 ms`
+
+
+
+
 
 
