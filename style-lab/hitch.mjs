@@ -1,0 +1,11 @@
+// Usage: node hitch.mjs [themes=1,2] [wait=SECONDS before switching] — how long the first use of each world and its models holds up a frame.
+import {spawn} from 'node:child_process';import {mkdtempSync} from 'node:fs';import {dirname} from 'node:path';import {fileURLToPath} from 'node:url';
+const here=dirname(fileURLToPath(import.meta.url)),o=Object.fromEntries(process.argv.slice(2).map(a=>a.split('=')));
+const c=spawn('chromium',['--headless=new','--user-data-dir='+mkdtempSync('/tmp/vizprobe-'),'--use-angle=gl','--enable-gpu','--ignore-gpu-blocklist','--allow-file-access-from-files','--window-size=1920,1200','--mute-audio','--remote-debugging-port=0',`file://${here}/world.html`]);
+const quit=k=>{c.kill();process.exit(k)};setTimeout(()=>{console.log('timed out');quit(1)},60000);
+const port=await new Promise(r=>{let s='';c.stderr.on('data',d=>{s+=d;const m=s.match(/ws:\/\/127\.0\.0\.1:(\d+)/);if(m)r(m[1])})});await new Promise(r=>setTimeout(r,700));
+const page=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page'),ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+const ev=x=>new Promise(r=>{ws.onmessage=e=>r(JSON.parse(e.data).result);ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:x,awaitPromise:true,returnByValue:true}}))}).then(r=>r.exceptionDetails?'ERROR '+(r.exceptionDetails.exception?.description??r.exceptionDetails.text):r.result?.value);
+for(let i=0;i<120&&!(await ev("typeof ready==='object'"));i++)await new Promise(r=>setTimeout(r,150));
+console.log(await ev(`ready.then(async()=>{manual=true;scale=1;if(${+(o.wait??0)})await new Promise(r=>setTimeout(r,${+(o.wait??0)}*1000));const px=new Uint8Array(4),out=[],timed=f=>{const a=performance.now();f();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);return performance.now()-a;};render(60);
+ for(const k of(${JSON.stringify(o.themes??'')}?'${o.themes}'.split(',').map(Number):THEMES.map((_,i)=>i+1))){const models=timed(()=>setTheme(k-1)),shader=timed(()=>shadingFor(k-1)),first=timed(()=>render(60)),second=timed(()=>render(60.02));out.push(THEME.name.padEnd(18)+' models '+models.toFixed(0)+' ms, shader '+shader.toFixed(0)+' ms, first frame '+first.toFixed(0)+' ms, second '+second.toFixed(0)+' ms, '+Object.keys(SCENES).length+' events');}return out.join('\\n')})`));quit(0);
