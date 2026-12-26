@@ -98,5 +98,22 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - City med GPU: `11.76 → 8.51 ms` (-28%), `gbuffer` `4.34 → 2.36 ms`, `shade` `6.32 → 5.09 ms`
   - Space med GPU: `4.03 → 3.54 ms` (-12%), `ringWorld` `6.57 → 5.27 ms`
 
+### 4. Post-process `print` pass, quarter-res `bloomFbo`, and non-MSAA backbuffer (`world.html`)
+- Disabled unnecessary default-backbuffer MSAA/depth/alpha (`{antialias:false, depth:false, alpha:false}`): the default framebuffer only draws the fullscreen `print` quad (all 3D geometry renders to `gFbo`/`shadowFbo`), so 4× MSAA + resolve was pure waste (-0.35 to -0.45 ms on every world).
+- Moved City/Space 16-tap `bloom()` into a quarter-resolution `bloomFbo` (`W/4 × H/4`), sampled once in `print`.
+- Single-fetch `sheet()` in City/Space (`uSheet.a` is always 0), FXAA contrast early-out on flat pixels, and border/seal/inked guards skipping unused `noise()` calls.
+- Visual check: Theme 1 SSIM 0.9954 (PSNR 42.0 dB), Theme 2 SSIM 0.9952 (PSNR 43.6 dB), Theme 3 SSIM 0.9760 (PSNR 38.4 dB vs baseline, 40.3 dB vs opt3), Theme 4 SSIM 0.9650 (PSNR 36.4 dB, visually identical).
+- **Scale 1.0 (uncontended)**:
+  - Japan med GPU: `3.81 → 3.28 ms` (-14%), `print` `1.80 → 1.34 ms`
+  - Greek med GPU: `3.33 → 2.88 ms` (-14%), `print` `1.78 → 1.29 ms`
+  - City med GPU: `4.86 → 4.01 ms` (-17%), `print` `2.10 → 1.07 ms` (+0.02 ms bloom)
+  - Space med GPU: `2.59 → 1.69 ms` (-35%), `print` `1.97 → 1.06 ms` (+0.03 ms bloom)
+- **Scale 1.5 (uncontended)**:
+  - Japan med GPU: `5.65 → 5.14 ms` (-9%), `worldRoll` `8.66 → 8.55 ms`
+  - Greek med GPU: `5.24 → 4.81 ms` (-8%), `underworld` `7.97 → 7.90 ms`
+  - City med GPU: `8.51 → 7.74 ms` (-9%), worst `9.95 → 8.85 ms`
+  - Space med GPU: `3.54 → 2.65 ms` (-25%), `ringWorld` `5.27 → 4.34 ms`
+
+
 
 

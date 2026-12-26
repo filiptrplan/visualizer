@@ -193,6 +193,7 @@ for (const themeNum of themeList) {
           if (fbo === shadowFbo) switchPass('shadow');
           else if (fbo === gFbo) switchPass('gbuffer');
           else if (fbo === sheetFbo) switchPass('shade');
+          else if (typeof bloomFbo !== 'undefined' && fbo === bloomFbo) switchPass('mipmap');
           else if (fbo === null) switchPass('print');
         }
       };
