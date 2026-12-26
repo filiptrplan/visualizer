@@ -1,0 +1,101 @@
+//! Hears whatever the speakers play, from any player, and streams it to the visualizer page.
+//!
+//!   listener [--port N] [--sink NAME]   serve the page and listen to the speakers
+//!   listener --offline                  read raw samples from stdin, print what is heard as JSON lines
+//!
+//! Samples are 48 kHz stereo 32-bit floats.
+
+mod hearing;
+mod levels;
+mod rhythm;
+mod sections;
+mod server;
+mod spectrum;
+
+use hearing::{Heard, Hearing};
+use server::Windows;
+use spectrum::HOP;
+use std::io::{BufWriter, Read, Write};
+use std::net::TcpListener;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// Without an open window for this long, the listener stops.
+const LINGER: Duration = Duration::from_secs(20);
+
+fn main() -> std::io::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let option = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    if args.iter().any(|a| a == "--offline") {
+        let mut out = BufWriter::new(std::io::stdout());
+        return hear(std::io::stdin().lock(), &mut Hearing::new(), |heard| {
+            let _ = writeln!(out, "{}", heard.to_json());
+        });
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().canonicalize()?;
+    let port = option("--port").and_then(|p| p.parse().ok()).unwrap_or(0);
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    println!("http://127.0.0.1:{}/style-lab/world.html", listener.local_addr()?.port());
+    std::io::stdout().flush()?;
+    let windows = Windows::new();
+    let (to_page, sink) = (windows.clone(), option("--sink"));
+    std::thread::spawn(move || listen_to_speakers(sink, to_page));
+    let for_server = windows.clone();
+    std::thread::spawn(move || server::serve(listener, root, for_server));
+    while windows.check() < LINGER {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Ok(())
+}
+
+/// Records the output of the default speakers. PipeWire moves the recording along when the output changes.
+fn listen_to_speakers(sink: Option<String>, windows: Windows) {
+    let mut hearing = Hearing::new();
+    loop {
+        let mut command = Command::new("pw-record");
+        // Passive, so listening alone doesn't keep the sound card awake.
+        command.args(["-P", "{ stream.capture.sink=true node.passive=true node.name=visualizer media.name=\"Album world\" }"]);
+        command.args(["--rate", "48000", "--channels", "2", "--format", "f32", "--latency", "480", "--raw"]);
+        if let Some(sink) = &sink {
+            command.args(["--target", sink]);
+        }
+        stop_with_parent(&mut command);
+        match command.arg("-").stdout(Stdio::piped()).stdin(Stdio::null()).spawn() {
+            Ok(mut recorder) => {
+                let _ = hear(recorder.stdout.take().unwrap(), &mut hearing, |heard| windows.send(heard.to_json()));
+                let _ = recorder.kill();
+                let _ = recorder.wait();
+            }
+            Err(error) => eprintln!("could not start pw-record: {error}"),
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Without this the recorder would stay behind when the listener is stopped during silence.
+fn stop_with_parent(command: &mut Command) {
+    extern "C" {
+        fn prctl(option: i32, ...) -> i32;
+    }
+    const PR_SET_PDEATHSIG: i32 = 1;
+    const SIGTERM: usize = 15;
+    // Safety: prctl only sets a flag on the new process and is safe to call between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            Ok(())
+        });
+    }
+}
+
+fn hear(mut source: impl Read, hearing: &mut Hearing, mut report: impl FnMut(Heard)) -> std::io::Result<()> {
+    let mut bytes = vec![0; HOP * 2 * 4];
+    let sample = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    while source.read_exact(&mut bytes).is_ok() {
+        let mono: Vec<f32> = bytes.chunks_exact(8).map(|b| (sample(b) + sample(&b[4..])) / 2.).collect();
+        report(hearing.next_frame(&mono));
+    }
+    Ok(())
+}

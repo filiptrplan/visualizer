@@ -13,9 +13,10 @@ button:focus-visible{outline:2px solid #fc6;outline-offset:2px}
 #scrub{position:relative;flex-basis:100%;max-width:900px;height:14px;background:#0008;border-radius:7px;cursor:pointer;margin:0 0 6px;overflow:hidden}#scrub i{position:absolute;top:0;bottom:0;background:#e0aa3acc}#scrub b{position:absolute;top:0;bottom:0;width:3px;background:#fff}
 [hidden]{display:none!important}
 #start{position:fixed;inset:0;margin:auto;width:max-content;height:max-content;font-size:20px;padding:14px 26px}
+#waiting{position:fixed;inset:auto 0 38% 0;text-align:center;font-size:20px;color:#fff;text-shadow:0 0 6px #000,0 0 2px #000;pointer-events:none}
 #err{position:fixed;inset:20px auto auto 20px;color:#f88;white-space:pre-wrap;font-family:monospace}
 </style>
-<canvas id="c"></canvas><div id="bar"></div><button id="start" disabled>Loading...</button><div id="err"></div>
+<canvas id="c"></canvas><div id="bar"></div><button id="start" disabled>Loading...</button><div id="waiting" hidden></div><div id="err"></div>
 <script id="common" type="x">#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform int uTheme; uniform vec2 uRes; uniform float uTime,uKick,uSnare,uHat,uWaves,uWeather,uDensity,uFocal,uSwell; uniform vec3 uCam; uniform mat3 uView;
@@ -26,7 +27,7 @@ float noise(vec2 x){vec2 i=floor(x),f=x-i;f=f*f*f*(f*(f*6.-15.)+10.);vec4 c=texe
 // Bass rolls through the ground towards the camera.
 float ripple(vec2 p){float d=distance(p,uCam.xz);return uBass*1.7*sin(d*.30+uRoll)*exp(-d*.011)*smoothstep(3.,24.,d);}
 float path(float z){return 14.*sin(z*.013)+8.*sin(z*.031);}
-vec2 worldAt(float z){float x=clamp(z/4.,0.,2046.),i=floor(x);return mix(texelFetch(uStrip,ivec2(int(i),0),0).rg,texelFetch(uStrip,ivec2(int(i)+1,0),0).rg,x-i);}
+vec2 worldAt(float z){float x=max(z/4.,0.),i=floor(x);return mix(texelFetch(uStrip,ivec2(int(i)&2047,0),0).rg,texelFetch(uStrip,ivec2((int(i)+1)&2047,0),0).rg,x-i);}
 float seaAt(float z){return worldAt(z).r;}
 // City: a flat street with raised pavements that can flood. Space: cratered ground that can drop away into the void.
 float cityHeight(vec2 p){float a=abs(p.x-path(p.y));return mix(.35+.35*smoothstep(11.2,11.5,a),-3.,smoothstep(.3,.8,seaAt(p.y)))+ripple(p)*.6;}
@@ -392,55 +393,66 @@ const SKY=0,LAND=1,SEA=2,SHADE=3,RED=4,GATE=5;
 function makeCues(song,curveAt,stampIntervals){const n=Math.ceil(song.duration*CUE_RATE)+2,names=['waves','sea','relief','density','storm','tension','night','curl','drain','drive','roll'],cues={n};for(const k of names)cues[k]=new Float32Array(n);
  for(let i=0;i<n;i++){const v=curveAt(i/CUE_RATE,i);for(const k of names)cues[k][i]=v[k];}
  cues.stamps=stampIntervals.map(list=>{const a=new Float32Array(n);for(let i=0;i<n;i++){const t=i/CUE_RATE;for(const[on,off,fade]of list)a[i]=Math.max(a[i],clamp01((t-on)/.55)*(1-clamp01((t-off)/fade)));}return a;});cues.presses=stampIntervals.flat().map(x=>x[0]).sort((a,b)=>a-b);return cues;}
-const cueAt=(a,t)=>{const x=Math.max(0,Math.min(a.length-1.001,t*CUE_RATE)),i=Math.floor(x);return a[i]+(a[i+1]-a[i])*(x-i)};
+const cueAt=(a,t)=>{if(a.valueAt)return a.valueAt(t);const x=Math.max(0,Math.min(a.length-1.001,t*CUE_RATE)),i=Math.floor(x);return a[i]+(a[i+1]-a[i])*(x-i)};
 const barrelsFor=(song,dropTimes)=>dropTimes.filter(d=>d.length>=16*song.bar).map(d=>({from:d.time+8*song.bar,to:d.time+14*song.bar}));
 // Waves line both sides of the path; the same layout serves both directors, which only decide when it rises.
 // How far the camera has flown at each moment. Speeds up within a second of a drop, eases off over a few seconds after it.
 function flightPath(states){const n=states.length,dist=new Float64Array(n);let v=SPEEDS.calm;for(let i=1;i<n;i++){const to=states[i]===3?SPEEDS.drop:SPEEDS.calm;v+=(to-v)*(to>v?.10:.022);dist[i]=dist[i-1]+v/CUE_RATE;}
  const zAt=t=>{const x=Math.max(0,t*CUE_RATE),i=Math.min(n-2,Math.floor(x));return dist[i]+(dist[i+1]-dist[i])*(x-i)},tAt=z=>{let a=0,b=n-1;while(b-a>1){const m=(a+b)>>1;if(dist[m]<=z)a=m;else b=m}return(a+(z-dist[a])/(dist[a+1]-dist[a]))/CUE_RATE};return{zAt,tAt};}
-function placeWaves(song,barrels,heightAt,{zAt,tAt}){const list=[];let i=0;for(let z=60;z<zAt(song.duration);z+=25+12*random(i,1),i++){const side=i%2?-1:1,t=tAt(z);const nearBarrel=barrels.some(b=>t>b.from-3.2&&t<b.to+3.2);const A=(14+12*random(i,2))*heightAt(t);
-   if(nearBarrel){if(side<0)list.push([z,-1,46,A*1.1,40,0,2.4]);continue;}list.push([z,side,.68*A+6+9*random(i,3),A,30+14*random(i,4),0,2.4]);
+const waveStep=i=>25+12*random(i,1);
+function placeWave(list,z,i,nearBarrel){const side=i%2?-1:1,A=14+12*random(i,2);
+   if(nearBarrel){if(side<0)list.push([z,-1,46,A*1.1,40,0,2.4]);return;}list.push([z,side,.68*A+6+9*random(i,3),A,30+14*random(i,4),0,2.4]);
    if(i%3===0)list.push([z+20,random(i,5)<.5?-1:1,88+14*random(i,6),28+9*random(i,7),58,1,2.4]);}
- for(const b of barrels){const a=zAt(b.from),e=zAt(b.to);b.mid=(a+e)/2;list.push([b.mid,1,16.8,31,(e-a)/2+4,0,8]);};return list;}
+function placeBarrel(list,b,zAt){const a=zAt(b.from),e=zAt(b.to);b.mid=(a+e)/2;list.push([b.mid,1,16.8,31,(e-a)/2+4,0,8]);}
+function placeWaves(song,barrels,{zAt,tAt}){const list=[];for(let z=60,i=0;z<zAt(song.duration);z+=waveStep(i),i++){const t=tAt(z);placeWave(list,z,i,barrels.some(b=>t>b.from-3.2&&t<b.to+3.2));}for(const b of barrels)placeBarrel(list,b,zAt);return list;}
 // ---------- choosing events ----------
 // Both directors describe the song as a state over time (0 intro, 1 calm, 2 build, 3 drop); scenes are dealt out from that.
 // Pacing in bars: how long an event holds, and how long the plain landscape gets before and between verse events.
 // How hard the world reacts to hits and bass, by part of the song (0 still, 1 full force).
 const DRIVE={calm:.16,buildStart:.14,buildEnd:.42,drop:.8};
 const PACE={hold:{calm:8,build:18,drop:16},settle:6,rest:10,surpriseGap:14};
-function dealScenes(song,states,seed,forced){const scenes=[],decks={},deal=kind=>{if(!decks[kind]?.length)decks[kind]=scenesOf(kind).map((n,i)=>[random(i+seed*13.7,kind.length+seed),n]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);return decks[kind].pop()};let current=null,state=-1,next=null;
- const close=t=>{if(current){current.to=t;scenes.push(current);current=null}},open=(kind,t)=>{let name=deal(kind);if(kind==='drop'&&next&&current===null){decks.drop=(decks.drop??[]).filter(n=>n!==next);if(name!==next)decks.drop.push(name);name=next;decks.drop=decks.drop.filter(n=>n!==next);}next=SCENES[name].next??null;current={name,from:t,length:(kind==='drop'?PACE.hold.drop:8)*song.bar};};
- for(let i=0;i<states.length;i++){const t=i/CUE_RATE;if(states[i]!==state){close(t);const came=state;state=states[i];if(state===1)open('calm',t+PACE.settle*song.bar);if(state===2)open('build',t);if(state===3)open('drop',t);if(state===0&&t<1){current={name:THEME.opening[Math.floor(random(seed,5)*THEME.opening.length)],from:4*song.bar,length:12*song.bar};}}
-  else if(current&&t-current.from>=(state===0?12:state===2?PACE.hold.build:state===3?PACE.hold.drop:PACE.hold.calm)*song.bar){close(t);open(state===3?'drop':state===2?'build':'calm',t+(state===1?PACE.rest*song.bar:0));}}
- close(song.duration-3);let out=scenes.filter(s=>s.to-s.from>.4);
+// Deals out events as the song moves between states. Works step by step, so a plan can be made ahead or while listening.
+function makeDealer(song,seed){const scenes=[],decks={},deal=kind=>{if(!decks[kind]?.length)decks[kind]=scenesOf(kind).map((n,i)=>[random(i+seed*13.7,kind.length+seed),n]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);return decks[kind].pop()};let current=null,state=-1,next=null;
+ const start=scene=>{current=scene;current.to=scene.from+hold()*song.bar;scenes.push(current)},hold=()=>state===0?12:state===2?PACE.hold.build:state===3?PACE.hold.drop:PACE.hold.calm;
+ const close=t=>{if(current){current.to=t;current=null}},open=(kind,t)=>{let name=deal(kind);if(kind==='drop'&&next&&current===null){decks.drop=(decks.drop??[]).filter(n=>n!==next);if(name!==next)decks.drop.push(name);name=next;decks.drop=decks.drop.filter(n=>n!==next);}next=SCENES[name].next??null;start({name,from:t,length:(kind==='drop'?PACE.hold.drop:8)*song.bar});};
+ return{scenes,close,force(name,t){close(t);start({name,from:t,length:8*song.bar,forced:true});current.to=t+8*song.bar;},
+  step(t,now){if(now!==state){close(t);state=now;if(state===1)open('calm',t+PACE.settle*song.bar);if(state===2)open('build',t);if(state===3)open('drop',t);if(state===0&&t<1)start({name:THEME.opening[Math.floor(random(seed,5)*THEME.opening.length)],from:4*song.bar,length:12*song.bar});}
+   else if(current&&t-current.from>=(current.forced?8:hold())*song.bar){close(t);open(state===3?'drop':state===2?'build':'calm',t+(state===1?PACE.rest*song.bar:0));}}};}
+function dealScenes(song,states,seed,forced){const dealer=makeDealer(song,seed);for(let i=0;i<states.length;i++)dealer.step(i/CUE_RATE,states[i]);dealer.close(song.duration-3);let out=dealer.scenes.filter(s=>s.to-s.from>.4);
  for(const f of forced){out=out.filter(s=>!(s.from>=f.from&&s.from<f.to)).map(s=>s.from<f.from&&s.to>f.from?{...s,to:f.from}:s);out.push(f);}return out.sort((a,b)=>a.from-b.from);}
+// Follows a song by ear: turns what is heard at each step into a state, and decides when each colour is pressed and lifted.
+function makeFollower(song,press,lift,{landBy=Infinity,redBy=Infinity,longestGap=Infinity,allOnDrop=false,end=Infinity}={}){let landAt=null,held=0,recent=0,building=0,silent=0,gapped=null;const seen=Array(6).fill(false),show=(b,t)=>{press(b,t);seen[b]=true};
+ return{get landAt(){return landAt},step(t,{sub,full,build}){const bar=song.bar;let state;held=sub>.8?held+1:0;silent=sub<.35?silent+1:0;if(landAt===null&&(held>CUE_RATE*bar||t>landBy))landAt=t;recent=recent*(1-1/(CUE_RATE*bar*2))+(build?1:0);
+  if(full){state=3;building=0;recent=0;if(allOnDrop){landAt??=t;for(let b=0;b<6;b++)if(!seen[b])show(b,t);}}else{if(!building&&landAt!==null&&recent>CUE_RATE*bar*.8)building=t;if(building&&t-building>18*bar)building=0,recent=0;state=landAt===null?0:building?2:1;}
+  if(sub>.45&&t>1&&!seen[0])show(0,t);if(landAt!==null){if(!seen[1]){show(1,t);show(5,t);if(!seen[0]&&t>landBy)show(0,t)}if(t>landAt+4*bar&&!seen[3])show(3,t);if(t>landAt+8*bar&&!seen[2])show(2,t);}if((full||t>redBy)&&!seen[4])show(4,t);
+  if(landAt!==null&&silent===Math.round(CUE_RATE*.5)&&t<end-20){gapped=t;for(let b=0;b<6;b++)lift(b,t,.25)}if(gapped!==null&&(sub>.7||t-gapped>longestGap*bar)){gapped=null;for(let b=0;b<6;b++)if(seen[b])press(b,t)}return state;}};}
+// Eases the look of the world towards what the current event and state ask for.
+function makeCurves(song){let sea=0,relief=.3,density=0,waves=0,storm=0,tension=0,night=0,curl=0,drain=0,drive=DRIVE.calm,roll=0,since=null;
+ return(t,state,s,ahead,heardRelief,heardDensity)=>{const bar=song.bar,d=s&&SCENES[s.name],wantSea=ahead?SCENES[ahead.name].sea:.15,go=(v,to,up,down)=>v+(to-v)*(to>v?up:down),building=state===2||s?.forced&&d.kind==='build';since=building?(since??t):null;
+  sea=go(sea,wantSea,.085,.05);relief=go(relief,.28+.72*heardRelief,.03,.03);density=go(density,heardDensity,.1,.1);waves=go(waves,d?.waves?1:0,.11,.08);storm=d?.storm?1:0;night=go(night,d?.night??0,.05,.05);
+  tension=building?clamp01((t-since)/(10*bar)):go(tension,0,1,state===3?.30:.05);drain=go(drain,d?.drain?tension:0,.2,.12);curl=go(curl,d?.curl?1:d?.curlWithTension?.8*tension:0,.06,.05);const force=state===3||s?.forced&&d.kind==='drop'?DRIVE.drop:building?mixN(DRIVE.buildStart,DRIVE.buildEnd,tension*tension):DRIVE.calm;drive=go(drive,force,.35,.06);roll+=(2.2+9*drive)/CUE_RATE;return{waves,sea,relief,density,storm,tension,night,curl,drain,drive,roll};};}
 function direct(song,live,seed,forced=[]){const L=song.live,{bar,drops,barTime:T,entry,bars,barCount}=song,n=Math.ceil(song.duration*CUE_RATE)+2,states=new Uint8Array(n),end=song.duration;let landAt=null;const intervals=[[],[],[],[],[],[]];
- const liveFull=i=>L.full[Math.min(i,L.full.length-1)],dropTimes=live?L.drops:drops.map(d=>T(d.start));
- if(live){let held=0,recent=0,building=0,silent=0,gapped=false,lastFull=-1e9;const on=Array(6).fill(null),seen=Array(6).fill(false),press=(b,t)=>{if(on[b]===null)on[b]=t;seen[b]=true},lift=(b,t,f)=>{if(on[b]!==null){intervals[b].push([on[b],t,f]);on[b]=null}};
-  for(let i=0;i<n;i++){const t=i/CUE_RATE,j=Math.min(i,L.full.length-1),s=L.sub[j],full=liveFull(i);held=s>.8?held+1:0;silent=s<.35?silent+1:0;if(landAt===null&&held>CUE_RATE*bar)landAt=t;recent=recent*(1-1/(CUE_RATE*bar*2))+(L.build[j]?1:0);
-   if(full){states[i]=3;building=0;lastFull=t;recent=0;}else{if(!building&&landAt!==null&&recent>CUE_RATE*bar*.8)building=t;if(building&&t-building>18*bar)building=0,recent=0;states[i]=landAt===null?0:building?2:1;}
-   if(s>.45&&t>1&&!seen[0])press(0,t);if(landAt!==null){if(!seen[1]){press(1,t);press(5,t)}if(t>landAt+4*bar&&!seen[3])press(3,t);if(t>landAt+8*bar&&!seen[2])press(2,t);}if(full&&!seen[4])press(4,t);
-   if(landAt!==null&&silent===Math.round(CUE_RATE*.5)&&t<end-20){gapped=true;for(let b=0;b<6;b++)lift(b,t,.25)}if(gapped&&s>.7){gapped=false;for(let b=0;b<6;b++)if(seen[b])press(b,t)}}
+ const dropTimes=live?L.drops:drops.map(d=>T(d.start));
+ if(live){const on=Array(6).fill(null),lift=(b,t,f)=>{if(on[b]!==null){intervals[b].push([on[b],t,f]);on[b]=null}},follower=makeFollower(song,(b,t)=>on[b]??=t,lift,{end});
+  for(let i=0;i<n;i++){const j=Math.min(i,L.full.length-1);states[i]=follower.step(i/CUE_RATE,{sub:L.sub[j],full:L.full[j],build:L.build[j]});}landAt=follower.landAt;
   for(let b=0;b<6;b++)lift(b,end-2.5,1.6);
  }else{landAt=T(Math.max(0,entry));for(let i=0;i<n;i++){const t=i/CUE_RATE;let s=t<landAt?0:1;drops.forEach((d,k)=>{const from=Math.max(d.start-10,k?drops[k-1].end:0);if(t>=T(from)&&t<T(d.start))s=2;if(t>=T(d.start)&&t<T(d.end))s=3;});states[i]=s;}
   const early=Math.max(0,bars.findIndex(b=>b.sub>song.topSub-16)),ons=[T(early),landAt,landAt+8*bar,landAt+4*bar,dropTimes[0]??landAt+32*bar,landAt],last=drops.at(-1),offs=last?[15,11,7,4,1,13].map(o=>T(last.end+o)):Array(6).fill(end-3);
   ons.forEach((on,b)=>{let from=on;for(const d of drops)if(d.gap&&T(d.start-d.gap)>from){intervals[b].push([from,T(d.start-d.gap),.25]);from=T(d.start);}intervals[b].push([from,offs[b],1.6]);});}
  const scenes=dealScenes(song,states,seed,forced),sceneAt=t=>{let r=null;for(const s of scenes)if(s.from<=t&&t<s.to)r=s;return r};
- let sea=0,relief=.3,density=0,waves=0,storm=0,tension=0,night=0,curl=0,drain=0,drive=DRIVE.calm,roll=0,since=null;const lead=live?0:1.2*bar;
- const cues=makeCues(song,(t,i)=>{const s=sceneAt(t),d=s&&SCENES[s.name],ahead=sceneAt(t+lead),wantSea=ahead?SCENES[ahead.name].sea:.15,go=(v,to,up,down)=>v+(to-v)*(to>v?up:down),building=states[i]===2||s?.forced&&d.kind==='build';since=building?(since??t):null;
-  sea=go(sea,wantSea,.085,.05);relief=go(relief,.28+.72*L.relief[Math.min(i,L.relief.length-1)],.03,.03);density=go(density,clamp01((song.level('air',Math.max(0,t-bar),t)+14)/28),.1,.1);waves=go(waves,d?.waves?1:0,.11,.08);storm=d?.storm?1:0;night=go(night,d?.night??0,.05,.05);
-  tension=building?clamp01((t-since)/(10*bar)):go(tension,0,1,states[i]===3?.30:.05);drain=go(drain,d?.drain?tension:0,.2,.12);curl=go(curl,d?.curl?1:d?.curlWithTension?.8*tension:0,.06,.05);const force=states[i]===3||s?.forced&&d.kind==='drop'?DRIVE.drop:building?mixN(DRIVE.buildStart,DRIVE.buildEnd,tension*tension):DRIVE.calm;drive=go(drive,force,.35,.06);roll+=(2.2+9*drive)/CUE_RATE;return{waves,sea,relief,density,storm,tension,night,curl,drain,drive,roll};},intervals);
+ const lead=live?0:1.2*bar,curves=makeCurves(song);
+ const cues=makeCues(song,(t,i)=>curves(t,states[i],sceneAt(t),sceneAt(t+lead),L.relief[Math.min(i,L.relief.length-1)],clamp01((song.level('air',Math.max(0,t-bar),t)+14)/28)),intervals);
  const flight=flightPath(states),barrels=scenes.filter(s=>SCENES[s.name].waves).map(s=>({from:s.from+2*bar,to:s.from+6.5*bar})),gates=[];for(let k=0;landAt!==null&&landAt+k*16*bar<end;k++){const t=landAt+k*16*bar;if(states[Math.floor(t*CUE_RATE)]===1)gates.push({z:flight.zAt(t)+90,size:1,born:t})}
- return{name:live?'Live':'Knows the song',cues,gates,barrels,drops:dropTimes,waves:placeWaves(song,barrels,()=>1,flight),...flight,ahead:!live,scenes};}
+ return{name:live?'Live':'Knows the song',cues,gates,barrels,drops:dropTimes,waves:placeWaves(song,barrels,flight),...flight,ahead:!live,scenes};}
 // Fast signals: how hard the sub is rumbling, and how much the melody stands out, 100 times a second.
 function addSignals(song){const n=song.frames,bass=new Float32Array(n),swellBass=new Float32Array(n),melody=new Float32Array(n);let b=0,slow=0,m=0,avg=20;const db=x=>20*Math.log10(x+1e-3);for(let i=0;i<n;i++){const x=clamp01((db(song.energy.sub[i])-32)/17)**1.6,wob=clamp01((db(song.energy.low[i])-26)/16);b+=(x*(.45+.55*wob)-b)*(x>b?.45:.10);bass[i]=b;slow+=(b-slow)*.012;swellBass[i]=slow;const e=db(song.energy.mid[i]);avg+=(e-avg)*.003;m+=(clamp01((e-avg-1)/9)-m)*.02;melody[i]=m;}
  song.bass=bass;song.swellBass=swellBass;song.melody=melody;let last=-9;song.surprises=song.accents.filter(h=>h.time-last>PACE.surpriseGap&&(last=h.time,true));song.signal=(a,t)=>a[Math.max(0,Math.min(n-1,Math.round((t-.023)*song.fps)))];}
-let seed=1,forced=[];const replan=()=>{plans=[direct(song,false,seed,forced),direct(song,true,seed,forced)];};
-function forceScene(name){const t=position();forced=forced.filter(f=>f.to<t).concat({name,from:t+.05,to:t+.05+8*song.bar,length:8*song.bar,forced:true});replan();}
-const reroll=()=>{seed=1+Math.floor(Math.random()*9999);forced=[];replan();};
+let seed=1,forced=[];const isLive=()=>song===ears.song&&!!song,replan=()=>{if(isLive()){mode=1;plans[0]=plans[1]=new Journey(song,seed);return;}plans=[direct(song,false,seed,forced),direct(song,true,seed,forced)];};
+function forceScene(name){if(isLive()){plans[1].force(name);return;}const t=position();forced=forced.filter(f=>f.to<t).concat({name,from:t+.05,to:t+.05+8*song.bar,length:8*song.bar,forced:true});replan();}
+const reroll=()=>{seed=1+Math.floor(Math.random()*9999);forced=[];if(isLive())plans[1].deal(seed);else replan();};
 // ---------- the world strip: sea and relief along the path, read by the terrain shader ----------
 const STRIP=2048,STRIP_CELL=4,stripTex=gl.createTexture(),strip=new Float32Array(STRIP*4);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,STRIP,1,0,gl.RGBA,gl.FLOAT,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
-function updateStrip(plan,time){for(let i=0;i<STRIP;i++){let t=plan.tAt(i*STRIP_CELL);if(!plan.ahead)t=Math.min(t,time);strip[i*4]=cueAt(plan.cues.sea,t);strip[i*4+1]=cueAt(plan.cues.relief,t);}gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);}
+function updateStrip(plan,time){const live=isLive(),first=live?Math.max(0,Math.floor(plan.zAt(time)/STRIP_CELL)-60):0,here=plan.zAt(time);for(let i=first;i<first+(live?400:STRIP);i++){let t=live&&i*STRIP_CELL>here?time:plan.tAt(i*STRIP_CELL);if(!plan.ahead)t=Math.min(t,time);const k=i%STRIP*4;strip[k]=cueAt(plan.cues.sea,t);strip[k+1]=cueAt(plan.cues.relief,t);}gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,STRIP,1,gl.RGBA,gl.FLOAT,strip);}
 const path=z=>14*Math.sin(z*.013)+8*Math.sin(z*.031);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]),norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 function hitEnvelope(hits,time,decay){let lo=0,hi=hits.length;while(lo<hi){const m=(lo+hi)>>1;if(hits[m].time<=time)lo=m+1;else hi=m;}const h=hits[lo-1];return h?Math.exp(-(time-h.time)*decay)*(.35+.65*h.strength):0;}
@@ -482,7 +494,8 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="themes.js"></script><script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="live.js"></script>
+<script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
 function compileProgram(vertex,fragment){const p=gl.createProgram();for(const[type,src]of[[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s)+src.slice(-500));gl.attachShader(p,s);}
@@ -509,7 +522,7 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  const drive=at('drive'),kick=hitEnvelope(song.kicks,time,9)*drive,snare=hitEnvelope(song.snares,time,11)*drive,hat=hitEnvelope(song.hats,time,mixN(7,20,drive))*(.3+.7*drive),waves=at('waves'),bass=mixN(song.signal(song.swellBass,time)*.5,song.signal(song.bass,time),drive)*(.25+.75*drive),melody=song.signal(song.melody,time),tension=at('tension'),curl=at('curl');
  // Run the active events; they fill the lists of actors, bodies and caves for this moment.
  actors=new Map();spines=[];caves=[];bigWave=null;now3={z};const seaThere=q=>cueAt(C.sea,plan.ahead?tAt(q):Math.min(time,tAt(q))),base={t:time,z,zAt,k:kick,s:snare,h:hat,b:bass,m:melody,T:tension,beat:song.beat,bar,song},shift={x:0,y:0,roll:0};
- for(const s of plan.scenes){if(time<s.from||time>s.to+2)continue;const d=SCENES[s.name],c={...base,from:s.from,to:s.to,age:time-s.from,w:1-smooth(s.to,s.to+.9,time),z0:zAt(s.from),z1:zAt(s.from+s.length),v:(zAt(s.from+s.length)-zAt(s.from))/s.length,T0:time>s.to?cueAt(C.tension,s.to-.06):tension,r:(i,k)=>random(i+s.from*3.1,k)};d.draw(c);if(d.cam){const v=d.cam(c),w=Math.min(1,c.age)*c.w;for(const k in shift)shift[k]+=(v[k]??0)*w;}}
+ for(const s of plan.scenes){if(time<s.from||time>s.to+2)continue;const d=SCENES[s.name],zAt=s.zAt??plan.zAt,c={...base,zAt,beat:s.beat??base.beat,bar:s.bar??base.bar,from:s.from,to:s.to,age:time-s.from,w:1-smooth(s.to,s.to+.9,time),z0:zAt(s.from),z1:zAt(s.from+s.length),v:(zAt(s.from+s.length)-zAt(s.from))/s.length,T0:time>s.to?s.tension??cueAt(C.tension,s.to-.06):tension,r:(i,k)=>random(i+s.from*3.1,k)};d.draw(c);if(d.cam){const v=d.cam(c),w=Math.min(1,c.age)*c.w;for(const k in shift)shift[k]+=(v[k]??0)*w;}}
  const ambient={...base,r:(i,k)=>random(i,k)},{scatter,bolt}=drawAccents(ambient);THEME.ambient(ambient,seaThere);const shake=bass*bass*drive;
  const barrel=Math.max(0,...plan.barrels.map(b=>smooth(b.from-.9,b.from+.4,time)*(1-smooth(b.to-.6,b.to+.8,time)))),passed=plan.drops.filter(d=>d<=time),punch=passed.length?Math.exp(-(time-passed.at(-1))*1.3):0;
  const cam=[path(z)+shift.x+.16*shake*Math.sin(time*61),shift.y+.22*shake*Math.sin(time*53)+9.6+.8*Math.sin(time*.23)*(1-barrel)+2.2*barrel+1.6*waves*(1-barrel)*Math.sin(time*.6),z];
@@ -554,7 +567,7 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  screen(printings[theme],null,canvas.width,canvas.height,[['uSheet',sheetTex]]);}
 // ---------- loading, playback and controls ----------
 let audio=null,buffer=null,source=null,volume=null,origin=0,paused=0,muted=false;const position=()=>paused??Math.min(song?.duration??0,Math.max(0,audio.currentTime-origin));
-async function loadSong(bytes,title){stopSource();paused=0;song=null;$('start').hidden=false;$('start').disabled=true;$('start').textContent='Listening to the song...';await new Promise(r=>setTimeout(r,60));
+async function loadSong(bytes,title){stopSource();ears.song=null;$('waiting').hidden=true;paused=0;song=null;$('start').hidden=false;$('start').disabled=true;$('start').textContent='Listening to the song...';await new Promise(r=>setTimeout(r,60));
  buffer=await new OfflineAudioContext(2,1,44100).decodeAudioData(bytes);const l=buffer.getChannelData(0),r=buffer.getChannelData(buffer.numberOfChannels>1?1:0),mono=new Float32Array(l.length);for(let i=0;i<l.length;i++)mono[i]=(l[i]+r[i])/2;
  const analysis=analyseSong(mono,buffer.sampleRate);addSignals(analysis);song=analysis;forced=[];replan();song.title=title;buildBar();$('start').disabled=false;$('start').textContent='Play '+title;}
 function stopSource(){if(source){source.onended=null;source.stop();source=null;}}
@@ -563,15 +576,21 @@ async function play(){if(!audio){audio=new AudioContext();volume=audio.createGai
 const togglePause=()=>{if(!song)return;if(paused===null){paused=position();stopSource();}else play();};
 const bar=$('bar');let nowLabel,idle,modeButton,paletteButtons=[],themeButtons=[],head;const wake=()=>{bar.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>bar.classList.add('idle'),2500)};
 const setMode=m=>{mode=m;modeButton.textContent=m?'Live: hears it as you do':'Knows the whole song';modeButton.setAttribute('aria-pressed',!!m);wake()},setPalette=i=>{palette=i;paletteButtons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));wake()};
-function buildBar(){bar.replaceChildren();const scrub=document.createElement('div');scrub.id='scrub';for(const d of song.drops){const s=document.createElement('i');s.style.left=song.barTime(d.start)/song.duration*100+'%';s.style.width=(d.end-d.start)*song.bar/song.duration*100+'%';scrub.append(s);}head=document.createElement('b');scrub.append(head);scrub.onclick=e=>{const r=scrub.getBoundingClientRect();seek((e.clientX-r.left)/r.width*song.duration)};nowLabel=document.createElement('div');nowLabel.id='now';bar.append(nowLabel,scrub);
+function buildBar(){bar.replaceChildren();const live=isLive(),scrub=document.createElement('div');scrub.id='scrub';for(const d of live?[]:song.drops){const s=document.createElement('i');s.style.left=song.barTime(d.start)/song.duration*100+'%';s.style.width=(d.end-d.start)*song.bar/song.duration*100+'%';scrub.append(s);}head=document.createElement('b');scrub.append(head);scrub.onclick=e=>{const r=scrub.getBoundingClientRect();seek((e.clientX-r.left)/r.width*song.duration)};nowLabel=document.createElement('div');nowLabel.id='now';bar.append(nowLabel);if(!live)bar.append(scrub);
  const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{fn(b);b.blur();wake()};bar.append(b);return b;},gap=()=>bar.append(document.createElement('span'));
- add('Start',()=>seek(0));song.drops.forEach((d,i)=>add(`Before drop ${i+1}`,()=>seek(song.barTime(d.start-(i?5:9)))));gap();const pick=document.createElement('select');pick.title='Trigger an event now';pick.append(new Option('Trigger an event...',''));for(const[kind,title]of[['calm','Verse'],['build','Build-up'],['drop','Drop']]){const g=document.createElement('optgroup');g.label=title;for(const n of scenesOf(kind))g.append(new Option(SCENES[n].label,n));pick.append(g);}pick.onchange=()=>{if(pick.value)forceScene(pick.value);pick.value='';pick.blur();wake()};bar.append(pick);add('Shuffle events',reroll);gap();modeButton=add('',()=>setMode(1-mode));gap();themeButtons=THEMES.map((p,i)=>add(p.name,()=>setTheme(i)));gap();paletteButtons=THEME.palettes.map((p,i)=>add(`${i+1} ${p.name}`,()=>setPalette(i)));gap();add(muted?'Unmute':'Mute',b=>{muted=!muted;if(volume)volume.gain.value=muted?0:.7;b.textContent=muted?'Unmute':'Mute'});setMode(mode);setPalette(palette);themeButtons.forEach((b,j)=>b.setAttribute('aria-pressed',theme===j));}
-function setTheme(i){theme=i;THEME=THEMES[i];SCENES=THEME.scenes;palette=0;forced=[];if(song){replan();buildBar();}}
+ if(!live){if(ears.connected)add('Listen to the speakers',goLive);add('Start',()=>seek(0));song.drops.forEach((d,i)=>add(`Before drop ${i+1}`,()=>seek(song.barTime(d.start-(i?5:9)))));gap();}const pick=document.createElement('select');pick.title='Trigger an event now';pick.append(new Option('Trigger an event...',''));for(const[kind,title]of[['calm','Verse'],['build','Build-up'],['drop','Drop']]){const g=document.createElement('optgroup');g.label=title;for(const n of scenesOf(kind))g.append(new Option(SCENES[n].label,n));pick.append(g);}pick.onchange=()=>{if(pick.value)forceScene(pick.value);pick.value='';pick.blur();wake()};bar.append(pick);add('Shuffle events',reroll);gap();if(!live){modeButton=add('',()=>setMode(1-mode));gap();}themeButtons=THEMES.map((p,i)=>add(p.name,()=>setTheme(i)));gap();paletteButtons=THEME.palettes.map((p,i)=>add(`${i+1} ${p.name}`,()=>setPalette(i)));if(!live){gap();add(muted?'Unmute':'Mute',b=>{muted=!muted;if(volume)volume.gain.value=muted?0:.7;b.textContent=muted?'Unmute':'Mute'});setMode(mode);}setPalette(palette);themeButtons.forEach((b,j)=>b.setAttribute('aria-pressed',theme===j));}
+function setTheme(i){theme=i;THEME=THEMES[i];SCENES=THEME.scenes;palette=0;forced=[];if(song){if(isLive())plans[1].deal(seed);else replan();buildBar();}}
+// Live from the speakers, when the page is opened by the listener program.
+function goLive(){stopSource();paused=0;$('start').hidden=true;song=startLiveSong();mode=1;forced=[];seed=1+Math.floor(Math.random()*9999);replan();buildBar();wake();showWaiting();}
+function showWaiting(){if(!isLive()){if(!song&&hearsMusic())goLive();return;}$('waiting').hidden=ears.time>0||hearsMusic();$('waiting').textContent=ears.connected!==false?'Play some music and the world starts':'The listener has stopped. Open the visualizer again with play.sh';}
+const loadTestSong=async()=>{try{const r=await fetch('../songs/distance-buunshin-remix.mp3');if(!r.ok)throw Error('no test song');await loadSong(await r.arrayBuffer(),'Distance (Buunshin Remix)');}catch(e){console.warn(e);if(!song){$('start').disabled=true;$('start').textContent='Drop an audio file here';}}};
 $('start').onclick=play;addEventListener('pointermove',wake);
-addEventListener('keydown',e=>{if(!song)return;if(e.key===' '){e.preventDefault();togglePause()}if(e.key==='t')setTheme((theme+1)%THEMES.length);if(THEME.palettes[+e.key-1])setPalette(+e.key-1);if(e.key==='r')reroll();if(e.key==='l')setMode(1-mode);if(e.key==='m')bar.lastChild.click();if(e.key==='ArrowRight')seek(position()+song.bar*4);if(e.key==='ArrowLeft')seek(position()-song.bar*4);if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+addEventListener('keydown',e=>{if(!song)return;if(e.key==='t')setTheme((theme+1)%THEMES.length);if(THEME.palettes[+e.key-1])setPalette(+e.key-1);if(e.key==='r')reroll();if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();if(isLive())return;if(e.key===' '){e.preventDefault();togglePause()}if(e.key==='l')setMode(1-mode);if(e.key==='m')bar.lastChild.click();if(e.key==='ArrowRight')seek(position()+song.bar*4);if(e.key==='ArrowLeft')seek(position()-song.bar*4)});
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)try{await loadSong(await f.arrayBuffer(),f.name.replace(/\.[^.]+$/,''))}catch(x){$('start').textContent='Could not read that file: '+x.message}});
-const ready=(async()=>{try{const r=await fetch('../songs/distance-buunshin-remix.mp3');await loadSong(await r.arrayBuffer(),'Distance (Buunshin Remix)');}catch(e){console.warn(e);if(!song){$('start').disabled=true;$('start').textContent='Drop an audio file here';}}})();
+const served=location.protocol.startsWith('http'),ready=served?Promise.resolve():loadTestSong();
+if(served){goLive();connectToListener(showWaiting);}
 let manual=false,last=performance.now(),sum=0,frames=0;
 requestAnimationFrame(function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;if(!song||manual)return;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(avg>23&&scale>.5){scale=Math.max(.5,scale*.88);ceiling=scale;}else if(avg<17.5){ceiling*=1.004;if(scale<Math.min(1.25,ceiling*.97))scale=Math.min(1.25,scale*1.05);}sum=frames=0;}}
+ if(isLive()){const t=advanceLive(plans[1],dt/1000);render(t);nowLabel.textContent=[SCENES[plans[1].sceneAt(t)?.name]?.label,ears.heard?.sure?Math.round(60/song.beat)+' BPM':''].filter(Boolean).join(' · ');return;}
  const t=position();render(t);head.style.left=t/song.duration*100+'%';nowLabel.textContent=plans[mode].scenes.filter(s=>s.from<=t&&t<s.to).map(s=>SCENES[s.name]?.label).join(' + ');});
 </script></html>

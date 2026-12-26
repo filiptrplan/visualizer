@@ -1,0 +1,10 @@
+[package]
+name = "listener"
+version = "0.1.0"
+edition = "2021"
+description = "Hears whatever the speakers play and turns it into signals for the visualizer"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

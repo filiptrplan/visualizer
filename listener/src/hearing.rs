@@ -1,0 +1,127 @@
+//! Everything heard, put together: samples go in, one `Heard` comes out for each 10 ms.
+
+use crate::levels::Levels;
+use crate::rhythm::{Drum, Drums, Hit, Tempo};
+use crate::sections::{relief, Sections};
+use crate::spectrum::{Spectrum, AIR, BANDS, FRAMES_PER_SECOND, LOW, MID, SUB};
+use std::fmt::Write;
+
+pub struct Heard {
+    pub music: bool,
+    pub bpm: f32,
+    pub sure_of_tempo: bool,
+    pub full: bool,
+    pub building: bool,
+    pub gain_db: f32,
+    /// Slow levels, 0 to 1.
+    pub sub: f32,
+    pub relief: f32,
+    pub density: f32,
+    /// Fast signals, 0 to 1.
+    pub bass: f32,
+    pub swell: f32,
+    pub melody: f32,
+    pub bands: [f32; BANDS],
+    pub hits: Vec<Hit>,
+}
+
+pub struct Hearing {
+    spectrum: Spectrum,
+    levels: Levels,
+    tempo: Tempo,
+    drums: Drums,
+    sections: Sections,
+    heard_seconds: f32,
+    bass: f32,
+    swell: f32,
+    melody: f32,
+    usual_mid: f32,
+}
+
+impl Hearing {
+    pub fn new() -> Self {
+        Self {
+            spectrum: Spectrum::new(),
+            levels: Levels::new(),
+            tempo: Tempo::new(),
+            drums: Drums::new(),
+            sections: Sections::default(),
+            heard_seconds: 0.,
+            bass: 0.,
+            swell: 0.,
+            melody: 0.,
+            usual_mid: 20.,
+        }
+    }
+
+    pub fn next_frame(&mut self, mono: &[f32]) -> Heard {
+        let frame = self.spectrum.next_frame(mono, self.levels.gain());
+        self.levels.push(&frame);
+        let dt = 1. / FRAMES_PER_SECOND;
+        let quiet = self.levels.seconds_quiet();
+        let music = self.heard_seconds > 0. && quiet < 1.5 || quiet == 0.;
+        // Silence teaches nothing, so everything holds still until the music returns.
+        let mut hits = Vec::new();
+        if music {
+            self.heard_seconds += dt;
+            self.tempo.push(&frame);
+            hits = self.drums.push(&frame);
+            self.sections.update(&self.levels, self.tempo.beat_seconds(), self.heard_seconds, dt);
+        }
+        self.follow_bass_and_melody(&frame);
+        let bar = self.tempo.beat_seconds() * 4.;
+        Heard {
+            music,
+            bpm: self.tempo.bpm,
+            sure_of_tempo: self.tempo.sure,
+            full: self.sections.full,
+            building: self.sections.building,
+            gain_db: self.levels.gain_db(),
+            sub: ((self.levels.level(SUB, bar / 2., 0.) - 20.) / 28.).clamp(0., 1.),
+            relief: relief(&self.levels, bar),
+            density: ((self.levels.level(AIR, bar, 0.) + 14.) / 28.).clamp(0., 1.),
+            bass: self.bass,
+            swell: self.swell,
+            melody: self.melody,
+            bands: std::array::from_fn(|b| self.levels.against_loudest(&frame, b)),
+            hits,
+        }
+    }
+
+    fn follow_bass_and_melody(&mut self, frame: &crate::spectrum::BandFrame) {
+        let rumble = ((self.levels.of_frame(frame, SUB) - 32.) / 17.).clamp(0., 1.).powf(1.6);
+        let wobble = ((self.levels.of_frame(frame, LOW) - 26.) / 16.).clamp(0., 1.);
+        let bass = rumble * (0.45 + 0.55 * wobble);
+        self.bass += (bass - self.bass) * if bass > self.bass { 0.45 } else { 0.10 };
+        self.swell += (self.bass - self.swell) * 0.012;
+        let mid = self.levels.of_frame(frame, MID).max(-30.);
+        self.usual_mid += (mid - self.usual_mid) * 0.003;
+        self.melody += (((mid - self.usual_mid - 1.) / 9.).clamp(0., 1.) - self.melody) * 0.02;
+    }
+}
+
+impl Heard {
+    pub fn to_json(&self) -> String {
+        let mut out = format!(
+            "{{\"music\":{},\"bpm\":{:.2},\"sure\":{},\"full\":{},\"build\":{},\"gain\":{:.1},\"sub\":{:.3},\"relief\":{:.3},\"density\":{:.3},\"bass\":{:.3},\"swell\":{:.3},\"melody\":{:.3},\"bands\":[",
+            self.music, self.bpm, self.sure_of_tempo, self.full, self.building, self.gain_db, self.sub, self.relief,
+            self.density, self.bass, self.swell, self.melody
+        );
+        for (i, level) in self.bands.iter().enumerate() {
+            let _ = write!(out, "{}{level:.3}", if i > 0 { "," } else { "" });
+        }
+        out.push_str("],\"hits\":[");
+        for (i, hit) in self.hits.iter().enumerate() {
+            let name = match hit.drum {
+                Drum::Kick => "kicks",
+                Drum::Snare => "snares",
+                Drum::Hat => "hats",
+                Drum::Accent => "accents",
+            };
+            let ago = hit.frames_ago as f32 / FRAMES_PER_SECOND;
+            let _ = write!(out, "{}[\"{name}\",{ago:.2},{:.2}]", if i > 0 { "," } else { "" }, hit.strength);
+        }
+        out.push_str("]}");
+        out
+    }
+}

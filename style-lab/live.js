@@ -1,0 +1,102 @@
+// Live mode: builds the world while the listener program hears the music. Nothing here knows what comes next.
+
+// A value sampled at a steady rate that keeps growing; only the last few minutes are remembered.
+class Curve {
+  constructor(rate = CUE_RATE, size = 8192) { this.rate = rate; this.values = new Float64Array(size); this.count = 0; }
+  push(v) { this.values[this.count++ % this.values.length] = v; }
+  get(i) { i = Math.max(0, this.count - this.values.length, Math.min(this.count - 1, i)); return this.count ? this.values[i % this.values.length] : 0; }
+  get last() { return this.get(this.count - 1); }
+  valueAt(t) { const x = Math.max(0, t * this.rate), i = Math.floor(x), a = this.get(i); return a + (this.get(i + 1) - a) * (x - i); }
+}
+
+// How far the camera has flown, plus where it will be if the music carries on like this.
+class Flight {
+  constructor() { this.distance = new Curve(); this.distance.push(0); this.speed = SPEEDS.calm; this.goal = SPEEDS.calm; }
+  step(state) { this.goal = state === 3 ? SPEEDS.drop : SPEEDS.calm; this.speed += (this.goal - this.speed) * this.ease; this.distance.push(this.distance.last + this.speed / CUE_RATE); }
+  get ease() { return this.goal > this.speed ? .10 : .022; }
+  // The path as expected right now. It stays valid for objects placed by it, even after the music changes.
+  expect() {
+    const { distance, speed, goal, ease } = this, tick = distance.count - 1, z = distance.last;
+    const ahead = n => z + (n * goal + (speed - goal) * (1 - ease) * (1 - (1 - ease) ** n) / ease) / CUE_RATE;
+    return t => { const n = t * CUE_RATE - tick; if (n <= 0) return distance.valueAt(t); const i = Math.floor(n), a = ahead(i); return a + (ahead(i + 1) - a) * (n - i); };
+  }
+  timeAt(z) {
+    const zAt = this.zAt, now = (this.distance.count - 1) / CUE_RATE; let a = z <= this.distance.last ? Math.max(0, now - 400) : now, b = z <= this.distance.last ? now : now + 60;
+    for (let i = 0; i < 22; i++) { const m = (a + b) / 2; if (zAt(m) <= z) a = m; else b = m; } return a;
+  }
+}
+
+// The live counterpart of a plan made by direct(): same fields, but it grows as time passes.
+class Journey {
+  constructor(song, seed) {
+    const flight = new Flight(), names = ['waves', 'sea', 'relief', 'density', 'storm', 'tension', 'night', 'curl', 'drain', 'drive', 'roll'];
+    Object.assign(this, { name: 'Live', ahead: false, song, flight, zAt: flight.expect(), gates: [], barrels: [], drops: [], waves: [], waveSpots: [], steps: 0, state: 0, nextGate: null });
+    flight.zAt = this.zAt; this.tAt = z => flight.timeAt(z);
+    this.cues = Object.fromEntries(names.map(n => [n, new Curve()])); this.cues.stamps = Array.from({ length: 6 }, () => new Curve()); this.cues.presses = [];
+    this.pressed = Array(6).fill(null); this.lifted = Array(6).fill(null);
+    this.follower = makeFollower(song, (b, t) => { if (this.pressed[b] === null) { this.pressed[b] = t; this.cues.presses.push(t); this.cues.presses.splice(0, this.cues.presses.length - 12); } },
+      (b, t, fade) => { if (this.pressed[b] !== null) { this.lifted[b] = { on: this.pressed[b], off: t, fade }; this.pressed[b] = null; } }, { landBy: 20, redBy: 180, longestGap: 2, allOnDrop: true });
+    this.curves = makeCurves(song); this.deal(seed);
+  }
+  // Starts dealing from a fresh deck, for a shuffle or another world.
+  deal(seed) { this.dealer = makeDealer(this.song, seed); this.scenes = this.dealer.scenes; this.barrels = []; this.known = 0; if (this.steps) { this.dealer.step(Math.max(1, this.now), this.state); const first = this.scenes[0]; if (first?.from > this.now) { first.to -= first.from - this.now; first.from = this.now; } } this.settle(); }
+  get now() { return this.steps / CUE_RATE; }
+  sceneAt(t) { return this.scenes.findLast(s => s.from <= t && t < s.to) ?? null; }
+  force(name) { this.dealer.force(name, this.now); this.settle(); }
+  // Fixes the tempo and the path of events that just began, so they don't slide around when either changes.
+  settle() {
+    for (; this.known < this.scenes.length; this.known++) { const s = this.scenes[this.known]; Object.assign(s, { beat: this.song.beat, bar: this.song.bar, zAt: this.zAt });
+      if (SCENES[s.name].waves) { const b = { from: s.from + 2 * s.bar, to: s.from + 6.5 * s.bar, scene: s }; this.barrels.push(b); this.growWaves(true); } }
+  }
+  growWaves(rebuild) {
+    const here = this.flight.distance.last; let last = this.waveSpots.at(-1);
+    while (!last || last.z < here + 500) { const i = last ? last.i + 1 : 0; last = { z: last ? last.z + waveStep(last.i) : 60, i }; this.waveSpots.push(last); rebuild = true; }
+    if (!rebuild) return; this.waveSpots = this.waveSpots.filter(w => w.z > here - 150); this.waves = [];
+    for (const { z, i } of this.waveSpots) placeWave(this.waves, z, i, this.barrels.some(b => z > this.zAt(b.from - 3.2) && z < this.zAt(b.to + 3.2)));
+    for (const b of this.barrels) placeBarrel(this.waves, b, b.scene.zAt);
+  }
+  step(heard) {
+    const t = this.now, before = this.state, flight = this.flight; this.state = this.follower.step(t, heard);
+    if (this.state === 3 && before !== 3) this.drops.push(t);
+    const tension = this.cues.tension.last; flight.step(this.state); this.zAt = flight.zAt = flight.expect(); this.steps++;
+    this.dealer.step(t, this.state); this.settle();
+    // An event that ended early keeps its giant wave only for a moment.
+    for (const b of this.barrels) if (t >= b.scene.to) b.to = Math.min(b.to, b.scene.to + .6);
+    if (this.scenes.length > 40 || this.scenes[0]?.to < t - 60) { const old = this.scenes.filter(s => s.to < t - 20).length; this.scenes.splice(0, old); this.known -= old; this.barrels = this.barrels.filter(b => b.to > t - 20); }
+    const s = this.sceneAt(t), v = this.curves(t, this.state, s, s, heard.relief, heard.density); for (const k in v) this.cues[k].push(v[k]);
+    if (s) s.tension = tension;
+    for (let b = 0; b < 6; b++) { const up = this.lifted[b], on = this.pressed[b]; let a = on === null ? 0 : clamp01((t - on) / .55); if (up) a = Math.max(a, clamp01((t - up.on) / .55) * (1 - clamp01((t - up.off) / up.fade))); this.cues.stamps[b].push(a); }
+    const bar = this.song.bar; if (this.follower.landAt !== null) { this.nextGate ??= t; if (t >= this.nextGate) { if (this.state === 1) this.gates.push({ z: this.zAt(t) + 90, size: 1, born: t }); this.nextGate = t + 16 * bar; this.gates = this.gates.slice(-12); } }
+    this.growWaves(false);
+  }
+}
+
+const BANDS = ['sub', 'low', 'mid', 'high', 'air'];
+// Everything the world needs to know about the music, filled in as it is heard.
+const ears = { heard: null, arrived: -1e9, connected: null, time: 0, pace: 0, song: null };
+function hearsMusic() { return !!ears.heard?.music && performance.now() - ears.arrived < 400; }
+function startLiveSong() {
+  const follow = () => ({ value: 0 });
+  ears.time = 0; ears.pace = 0;
+  return ears.song = { live: true, title: 'Live', duration: 1e9, beat: .5, bar: 2, kicks: [], snares: [], hats: [], surprises: [], bass: follow(), swellBass: follow(), melody: follow(), signal: a => a.value, levels: Object.fromEntries(BANDS.map(b => [b, new Curve(60, 1024)])) };
+}
+function takeHeard(heard) {
+  ears.heard = heard; ears.arrived = performance.now(); const song = ears.song; if (!song || !heard.music || document.hidden) return;
+  // Small tempo corrections are left out, since many things sway in time with the beat.
+  const beat = 60 / heard.bpm; if (heard.sure && Math.abs(beat / song.beat - 1) > .012) { song.beat = beat; song.bar = 4 * beat; }
+  for (const [kind, ago, strength] of heard.hits) { const time = Math.max(0, ears.time - ago);
+    if (kind !== 'accents') song[kind].push({ time, strength }); else if (time - (song.surprises.at(-1)?.time ?? -9) > PACE.surpriseGap) song.surprises.push({ time, strength }); }
+}
+// Moves the world on. Without music it glides to a halt, and picks up again when the music does.
+function advanceLive(plan, seconds) {
+  const playing = hearsMusic(), song = ears.song, heard = ears.heard; ears.pace += ((playing ? 1 : 0) - ears.pace) * (1 - Math.exp(-seconds * (playing ? 5 : 2))); if (!playing && ears.pace < .003) ears.pace = 0;
+  ears.time += Math.min(seconds, .25) * ears.pace; if (!heard) return ears.time;
+  const ease = 1 - Math.exp(-seconds * 60); for (const [mine, theirs] of [['bass', 'bass'], ['swellBass', 'swell'], ['melody', 'melody']]) song[mine].value += ((playing ? heard[theirs] : 0) - song[mine].value) * ease;
+  for (const [i, b] of BANDS.entries()) { const c = song.levels[b]; while (c.count / 60 < ears.time) c.push(heard.bands[i]); }
+  while (plan.steps / CUE_RATE <= ears.time) plan.step(heard);
+  return ears.time;
+}
+function connectToListener(onChange) {
+  const stream = new EventSource('/listen'); stream.onopen = () => { ears.connected = true; onChange(); }; stream.onerror = () => { ears.connected = false; onChange(); };
+  let had = false; stream.onmessage = e => { takeHeard(JSON.parse(e.data)); if (ears.heard.music !== had) { had = ears.heard.music; onChange(); } };
+}
