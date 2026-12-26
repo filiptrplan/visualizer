@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Album world: woodblock demo</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px system-ui,sans-serif}
+canvas{width:100vw;height:100vh;display:block}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;padding:26px;justify-content:center;transition:opacity .4s}
+#bar.idle{opacity:0}
+#bar span{width:14px}
+button{font:inherit;color:#fff;background:#000b;border:1px solid #fff5;border-radius:6px;padding:7px 12px;cursor:pointer}
+button[aria-pressed=true]{background:#fff;color:#000}
+button:focus-visible{outline:2px solid #fc6;outline-offset:2px}
+#start{position:fixed;inset:0;margin:auto;width:max-content;height:max-content;font-size:20px;padding:14px 26px}
+#err{position:fixed;inset:20px auto auto 20px;color:#f88;white-space:pre-wrap;font-family:monospace}
+</style>
+<canvas id="c"></canvas><div id="bar"></div><button id="start">Play with sound</button><div id="err"></div>
+<script id="common" type="x">#version 300 es
+precision highp float; precision highp int;
+uniform vec2 uRes; uniform float uTime,uKick,uSnare,uHat,uWaves,uYaw,uWeather,uDensity; uniform vec3 uCam; uniform mat3 uView;
+uniform float uStamp[5]; uniform vec3 uPal[10];
+const float FOCAL=1.25, TRACK=993.103;
+float hash(ivec2 p){uvec2 q=uvec2(p)*uvec2(1597334673u,3812015801u);uint n=(q.x^q.y)*1597334673u;n^=n>>15;n*=2246822519u;n^=n>>13;return float(n)/4294967295.;}
+uniform sampler2D uNoise;
+float noise(vec2 x){vec2 i=floor(x),f=x-i;f=f*f*f*(f*(f*6.-15.)+10.);vec4 c=texelFetch(uNoise,ivec2(i)&255,0);vec2 m=mix(c.xz,c.yw,f.x);return mix(m.x,m.y,f.y);}
+float path(float z){return 14.*sin(z*.013)+8.*sin(z*.031);}
+float seaAt(float z){z=mod(z,TRACK);return smoothstep(285.,350.,z)*(1.-smoothstep(650.,730.,z));}
+float height(vec2 p,int oct){
+ float d=abs(p.x-path(p.y)),valley=smoothstep(4.,58.,d),zl=mod(p.y,TRACK),sea=seaAt(p.y);
+ vec2 q=p*.0135; float a=.55,s=0.,w=1.;
+ if(sea<.999)for(int i=0;i<oct;i++){float n=1.-abs(2.*noise(q)-1.);n*=n;s+=a*n*w;w=clamp(n*1.6,0.,1.);q=mat2(1.6,1.2,-1.2,1.6)*q+7.3;a*=.48;}
+ float e=mix(.30,1.,smoothstep(40.,260.,zl))*(1.-.55*smoothstep(700.,760.,zl));
+ float land=valley*s*(26.+58.*e)+(noise(p*.045)-.52)*5.*(1.-valley*.5)+(oct>4?pow(noise(p*.21+9.),3.)*3.2+(noise(p*.55)-.5)*.5:.6);
+ float isle=-6.+valley*34.*smoothstep(.70,1.,noise(p*.024+3.))+(noise(p*.2)-.5)*2.;
+ return mix(land,isle,sea);
+}
+vec3 rayDir(vec2 frag){vec2 uv=(2.*frag-uRes)/uRes.y;return normalize(uView*vec3(uv,FOCAL));}
+const vec3 SUN=normalize(vec3(.50,.30,.80));
+</script>
+<script id="gbuf" type="x">
+layout(location=0) out vec4 gPos; layout(location=1) out vec4 gNor;
+void main(){
+ vec3 rd=rayDir(gl_FragCoord.xy),ro=uCam; float t=.5,prev=.5; bool hit=false;
+ for(int i=0;i<120;i++){vec3 p=ro+rd*t;if(p.y>95.&&rd.y>0.)break;
+  float h=p.y-max(height(p.xz,t>150.?4:5),0.); if(h<.0015*t){hit=true;break;} prev=t; t+=max(h*.5,.03+.004*t); if(t>620.)break;}
+ if(!hit){if(rd.y<0.){t=-ro.y/rd.y;gPos=vec4(ro+rd*t,min(t,4000.));gPos.y=-1.;gNor=vec4(0,1,0,1);return;}gPos=vec4(ro+rd*1e4,1e4);gNor=vec4(0,1,0,1);return;}
+ for(int i=0;i<5;i++){float m=.5*(prev+t);vec3 p=ro+rd*m;if(p.y<max(height(p.xz,5),0.))t=m;else prev=m;}
+ vec3 p=ro+rd*t; bool water=height(p.xz,5)<.02&&p.y<.4+.003*t; float e=max(.05,.0022*t); int o=t>140.?5:7;
+ vec3 n=normalize(vec3(height(p.xz-vec2(e,0),o)-height(p.xz+vec2(e,0),o),2.*e,height(p.xz-vec2(0,e),o)-height(p.xz+vec2(0,e),o)));
+ float sh=1.,s=1.; vec3 q0=p+vec3(0,.25+.002*t,0);
+ if(!water)for(int i=0;i<20;i++){vec3 q=q0+SUN*s;float h=q.y-height(q.xz,4);sh=min(sh,10.*h/s);if(sh<0.||q.y>95.)break;s+=clamp(h*.8,1.2,18.);}
+ if(water){p.y=-1.;n=vec3(0,1,0);} gPos=vec4(p,t);gNor=vec4(n,clamp(sh,0.,1.));
+}
+</script>
+<script id="shade" type="x">
+// rgb holds the colour blocks, alpha holds the ink line block, so the print pass can misregister them.
+uniform sampler2D uPos,uNor; out vec4 outColor;
+#define PAPER uPal[0]
+#define SKYTOP uPal[2]
+#define GLOW uPal[3]
+#define LAND uPal[4]
+#define ROCK uPal[5]
+#define SEA uPal[6]
+#define SEAMID uPal[7]
+#define SUNCOL uPal[8]
+#define LEAF uPal[9]
+const int B_SKY=0,B_LAND=1,B_SEA=2,B_SHADE=3,B_RED=4;
+struct Surf{vec3 p;float t;vec3 n;float sh;bool sky,water;};
+struct Print{vec3 col;int block;float ink;float shade;};
+Surf surfAt(vec2 frag){ivec2 i=clamp(ivec2(frag),ivec2(0),ivec2(uRes)-1);vec4 a=texelFetch(uPos,i,0),b=texelFetch(uNor,i,0);return Surf(a.xyz,a.w,b.xyz,b.w,a.w>5e3,a.y<-.9);}
+float edgeAt(vec2 f,float w){Surf c=surfAt(f);float e=0.;
+ for(int i=0;i<4;i++){vec2 o=i==0?vec2(w,0):i==1?vec2(-w,0):i==2?vec2(0,w):vec2(0,-w);Surf s=surfAt(f+o);
+  if(s.sky!=c.sky||s.water!=c.water)e=max(e,(s.water||c.water)&&(s.sky||c.sky)?.35:1.);
+  else if(!c.sky&&!c.water){float m=min(s.t,c.t);e=max(e,smoothstep(.05,.13,abs(s.t-c.t)/m-.02/max(.06,abs(dot(rayDir(f),c.n)))*.35));
+   e=max(e,smoothstep(.5,.95,length(s.n-c.n))*smoothstep(170.,30.,c.t)*.75);}}
+ return e;}
+float stampMask(int b,vec2 f){float p=uStamp[b];return smoothstep(0.,.07,p*1.35-(f.x/uRes.x*.75+noise(f/uRes.y*14.+float(b)*9.)*.3));}
+float line(float d,float w,float px){return smoothstep(w+px,w-px*.3,abs(d));}
+// One row of curling waves. q is in units of the wave height. Returns 0 none, 1 deep, 2 mid, 3 foam; ink via out.
+float waveTop(float x){return .15+.85*smoothstep(-1.25,.12,x)*(1.-smoothstep(.5,.98,x));}
+int waveRow(vec2 q,float seed,float px,out float ink){ink=0.;const float P=2.4;
+ float id=floor((q.x+1.25)/P),x=q.x-id*P,h=hash(ivec2(int(id),int(seed)));float amp=.42+.95*h*h;amp*=1.+.07*uKick;
+ float y=(q.y-.15)/amp+.15;px/=amp;
+ vec2 d=vec2(x-.52,(y-.40));float r=length(d),R=.42,a=atan(d.y,d.x);if(a<-1.57)a+=6.2832;
+ float top=waveTop(x)+.012*sin(x*31.+uTime*3.),slope=(waveTop(x+.01)-waveTop(x-.01))/.02;float dt=(y-top)/sqrt(1.+slope*slope);
+ float rim=smoothstep(.75,1.15,a)*smoothstep(3.3,2.3,a);
+ float hook=a*5.6+(R-r)*14.+.25*sin(uTime*2.+id);float cell=fract(hook);
+ float len=rim*(.05+.17*pow(1.-abs(2.*cell-1.),.8)*(.55+.45*hash(ivec2(int(floor(hook)),int(id)+5))));
+ float floorY=.07+.03*sin(x*9.+uTime*2.);bool below=dt<0.;
+ bool hollow=r<R&&y>floorY;
+ if(hollow){float c=r-(R-len);if(c>0.&&y<top+.05){ink=max(line(c,px*1.1,px),line(r-R,px*.6,px)*.0);return 3;}
+  // drips flung off the claws
+  vec2 g=vec2(x,y+uTime*.12)*17.;vec2 gi=floor(g);float gh=hash(ivec2(gi)+int(id)*31);float dd=length(fract(g)-.5)-.26*gh;
+  if(gh>.80&&r>R*.45&&a>.6&&a<2.6){if(dd<0.){ink=line(dd,px*9.,px*9.)*.6;return 3;}}
+  if(line(y-floorY,px*1.3,px)>.5)ink=1.;return 0;}
+ if(!below){vec2 g=vec2(x-uTime*.10,y-uTime*.05)*15.;float gh=hash(ivec2(floor(g))+int(id)*17);float dd=length(fract(g)-.5)-.30*gh;
+  float zone=smoothstep(.30,.0,dt)*smoothstep(-.35,.15,x)*smoothstep(1.,.6,x);
+  if(gh>1.-.42*zone&&dd<0.&&zone>.02){ink=line(dd,px*8.,px*8.)*.7;return 3;}
+  ink=line(dt,px*1.2,px);return 0;}
+ ink=line(dt,px*1.4,px);
+ float crest=smoothstep(-.75,.1,x)*smoothstep(1.02,.8,x);
+ float band=(.05+.055*abs(sin(x*13.+.8*sin(x*5.)+uTime*.8)))*crest;
+ if(dt>-band){ink=max(ink,line(dt+band,px*.9,px));return 3;}
+ if(r<R+.035*rim){return 3;}
+ float s=fract((r-R)*6.5+.05*sin(a*7.));float body=smoothstep(.1,.25,y);
+ if(s>.90&&y>.12)return 3; ink=max(ink,line(s-.45,.02+px*3.,px*4.)*.5*body);
+ return s<.45?1:2;}
+// Pine or blossom tree in local units: x -1..1, y 0..2. Returns 0 none, 1 trunk, 2 leaf.
+int tree(vec2 p,float h,float px,out float ink){ink=0.;float lean=(h-.5)*.7;float best=1e3;
+ for(int i=0;i<5;i++){float fi=float(i);float y=.75+fi*.27;vec2 c=vec2(lean*y*.6+(mod(fi,2.)<.5?-1.:1.)*(.34-fi*.06),y);vec2 q=(p-c)/vec2(.46-.055*fi,uWeather<.5?.27:.14);
+  float bump=.09*abs(sin(atan(q.y,q.x)*4.+fi+h*9.));float d=(length(q)-1.+bump)*(uWeather<.5?.27:.14);if(q.y<-.25)d=max(d,(-q.y-.45)*.14);best=min(best,d);}
+ ink=line(best,px*1.1,px);if(best<0.)return 2;
+ float tx=p.x-lean*p.y*.6-.05*sin(p.y*5.+h*6.);float tw=.075*(1.-p.y*.38);if(p.y>-.3&&p.y<1.75&&abs(tx)<tw){return 1;}return 0;}
+void sky(vec2 f,vec3 rd,inout Print o){float y=rd.y/max(.2,dot(rd,uView[2]));float x=dot(rd,uView[0])/max(.2,dot(rd,uView[2]))+uYaw;float px=1.6/uRes.y;
+ o=Print(mix(mix(GLOW,PAPER,smoothstep(0.,.18,y)),SKYTOP,smoothstep(.30,.74,y)*.95),B_SKY,0.,0.);
+ vec2 sc=vec2(x-.36,y-.33);float R=.165+.014*uKick;float ds=length(sc)-R;
+ if(ds<0.)o=Print(SUNCOL,B_RED,0.,0.);o.ink=max(o.ink,line(ds,px*.6,px)*(1.-uStamp[B_RED])*.8);
+ if(uWeather>1.5){float lx=x+.5-1.3*hash(ivec2(int(uTime*1.45),3));float j=.10*(noise(vec2(y*9.,floor(uTime*1.45)))-.5)+.05*(noise(vec2(y*34.,floor(uTime*1.45)))-.5);
+  float bolt=smoothstep(.012,.007,abs(lx+j*2.));if(uSnare>.25&&uWaves>.3)o=Print(bolt>.5?PAPER*1.1:mix(o.col,PAPER,.25*uSnare),bolt>.5?B_RED:o.block,line(abs(lx+j*2.)-.010,px,px),0.);}
+ // Fuji
+ float fx=abs(x+.42);float prof=min(.42*exp(-fx*2.5),.285+.008*sin(x*60.));float df=(y-prof)*.8;
+ if(df<0.){float cap=.185+.035*abs(fract(x*13.)-.5)*2.+.02*sin(x*41.);bool snow=y>cap;o=Print(snow?PAPER*1.03:mix(GLOW,SEA,smoothstep(.0,.2,y)*.85),snow?B_SKY:B_SEA,line(y-cap,px*.7,px)*.8,0.);}
+ o.ink=max(o.ink,line(df,px*1.1,px));
+ // rounded mist bands
+ float best=1e3;for(int k=0;k<6;k++){float fk=float(k),w=1.9+.3*fk;float sx=x+uTime*(.006+.003*fk)+fk*.77;float id=floor(sx/w);float h=hash(ivec2(int(id),k+3));
+  vec2 q=vec2(sx-(id+.5)*w-(h-.5)*.5,y-(.10+.047*fk+(k>2?.16:0.)));q.x=max(abs(q.x)-(.10+.38*h),0.);best=min(best,length(q)-.0235);}
+ if(best<0.)o=Print(mix(PAPER,GLOW,.12),B_SKY,0.,0.);o.ink=mix(o.ink*step(0.,best),1.,line(best,px*.5,px)*.65);
+ // cranes
+ for(int i=0;i<5;i++){float fi=float(i);vec2 c=vec2(mod(uTime*.055+fi*.105,3.4)-1.7,.56+.05*sin(fi*2.4)+.012*sin(uTime+fi));vec2 q=(vec2(x-uYaw,y)-c)/.055;float wing=.55*sin(uTime*4.5+fi*1.3);
+  float ax=abs(q.x);float dy=q.y-wing*ax*(1.6-ax)+.1*ax;float th=.13*(1.-ax);if(ax<1.&&abs(dy)<th){o=Print(PAPER*1.05,B_SKY,ax>.68?1.:0.,0.);}
+  if(ax<1.05)o.ink=max(o.ink,line(abs(dy)-th,.03,.03));if(abs(q.y+.02)<.05&&q.x>0.&&q.x<.75)o.ink=1.;}
+}
+void main(){vec2 f=gl_FragCoord.xy;vec3 rd=rayDir(f);Surf s=surfAt(f);Print o;float px=1.6/uRes.y;
+ float e=edgeAt(f,max(1.,uRes.y/900.));
+ if(s.sky){sky(f,rd,o);o.ink=max(o.ink,e);}
+ else if(s.water){float w=sin(s.p.z*.9+4.*noise(s.p.xz*vec2(.07,.2))+uTime*1.8);float far=smoothstep(20.,330.,s.t);
+  o=Print(mix(SEAMID,SEA,step(0.,w+.4*sin(s.p.x*.1))*.75),B_SEA,0.,0.);if(w>.90)o.col=PAPER;o.ink=line(w-.90,.05,.04)*(1.-far)*.7;
+  o.col=mix(o.col,mix(SEAMID,PAPER,.45),far*.8);o.ink=max(o.ink,e);}
+ else{float l=dot(s.n,SUN)*s.sh,hi=smoothstep(4.,24.,s.p.y);
+  o=Print(mix(LAND,ROCK,smoothstep(.25,.6,hi)),B_LAND,0.,step(l,.12));
+  if(noise(s.p.xz*.09)>.55&&s.p.y<9.)o.col=mix(o.col,LEAF,.35);
+  if(s.p.y>27.+7.*noise(s.p.xz*.15)&&s.n.y>.40)o.col=PAPER*1.02;
+  float lay=clamp(floor(sqrt(s.t)*.62)/14.*1.15-.32,0.,.85);
+  float str=noise(vec2(atan(s.n.x,s.n.z)*11.,s.p.y*.33));float near=smoothstep(330.,40.,s.t);
+  o.ink=max(e*smoothstep(520.,60.,s.t),smoothstep(.70,.74,str)*step(s.n.y,.78)*near*.85);
+  // grass ticks
+  vec2 g=s.p.xz*vec2(.9,.55);vec2 gi=floor(g),gf=fract(g)-.5;float gh=hash(ivec2(gi));if(s.n.y>.8&&gh>.45)o.ink=max(o.ink,smoothstep(.055,.02,abs(gf.x+gf.y*(gh-.7)))*step(abs(gf.y),.3)*smoothstep(75.,12.,s.t)*.8);
+  o.col=mix(o.col,mix(PAPER,GLOW,.25),lay);o.shade*=1.-lay;
+  o.col=mix(o.col,PAPER,.85*smoothstep(9.,0.,s.p.y)*smoothstep(60.,220.,s.t));}
+ // trees on fixed world rows, nearest first
+ vec3 cam=uCam;float z0=floor(cam.z/11.)+1.;
+ for(int k=0;k<17;k++){float z=(z0+float(k))*11.;float t=(z-cam.z)/max(rd.z,.05);if(t>s.t+1.5||t<4.)continue;vec3 p=cam+rd*t;if(p.y>30.||p.y<-.5)continue;
+  float cx=floor(p.x/8.);ivec2 id=ivec2(int(cx),int(z0)+k);float h=hash(id+500);if(h<.42)continue;
+  float tx=(cx+.5+(hash(id+90)-.5)*.35)*8.;if(abs(tx-path(z))<5.)continue;float gy=height(vec2(tx,z),4);if(gy<1.2||gy>15.||seaAt(z)>.55)continue;
+  float size=(2.0+1.6*fract(h*17.))*(1.+.05*uKick);vec2 q=vec2(p.x-tx,p.y-gy+.3)/size;if(abs(q.x)>1.15||q.y>2.3)continue;
+  float ink;int m=tree(q,fract(h*31.),px*t*.5/size/FOCAL*1.2,ink);if(m>0||ink>.3){float lay=clamp(t/230.-.12,0.,.75);
+   if(m>0){o=Print(mix(m==1?mix(ROCK,uPal[1],.6):LEAF,PAPER,lay),B_LAND,ink,m==2?step(.08,-q.x*.3+.45-fract(q.y*3.7)*.6)*.45:0.);}else o.ink=max(o.ink,ink);o.ink*=1.-lay*.7;break;}}
+ // kabuki-stage rows of great waves, nearest first
+ if(uWaves>.001){vec3 fw=normalize(vec3(uView[2].x,0.,uView[2].z));vec3 rt=vec3(fw.z,0.,-fw.x);float dn=max(.2,dot(rd,fw));vec2 dir=vec2(dot(rd,rt),rd.y)/dn;
+  for(int k=0;k<4;k++){float fk=float(k);float D=k==0?27.:k==1?48.:k==2?80.:135.;float A=k==0?9.5:k==1?19.:k==2?33.:50.;if(D/dn>s.t+(s.water?8.:0.))continue;
+   float rise=smoothstep(0.,1.,uWaves*1.5-fk*.0-(3.-fk)*.14);if(rise<.01)continue;
+   vec2 q=vec2(dir.x*D+uYaw*D*1.1+uTime*-(3.+fk*1.6),uCam.y+dir.y*D);
+   q.x+=A*.10*sin(uTime*1.1+fk*2.);q.y+=A*(1.05*(1.-rise)+.05*sin(uTime*1.6+fk*1.7)+.02);
+   // boat riding the second trough
+   if(k==1){vec2 b=vec2(dir.x*D+9.*sin(uTime*.17)-4.,uCam.y+dir.y*D-(4.6+1.1*sin(uTime*1.5))*rise);float ro=.18*cos(uTime*1.5);b=mat2(cos(ro),-sin(ro),sin(ro),cos(ro))*b;
+    float hull=.055*b.x*b.x;float up=hull+.95*(1.-abs(b.x)/7.5);if(abs(b.x)<6.&&b.y>hull&&b.y<up){o=Print(mix(GLOW,ROCK,.25),B_LAND,line(b.y-hull,.10,.06)+line(b.y-up,.10,.06),0.);break;}
+    float mx=fract(b.x/1.3)-.5;if(abs(b.x)<3.3&&length(vec2(mx*1.3,b.y-up-.28))<.42&&b.y>up-.2){o=Print(PAPER,B_SKY,step(.28,length(vec2(mx*1.3,b.y-up-.28))),0.);break;}}
+   float ink;int m=waveRow(q/A,fk*7.+3.,px*D/A/FOCAL*.55,ink);if(m==0){o.ink=max(o.ink*(1.-step(.5,ink)),ink);if(ink>.5)break;continue;}
+   float lay=fk*.10;vec3 c=m==1?SEA:m==2?SEAMID:PAPER*1.03;o=Print(mix(c,mix(PAPER,SEAMID,.4),m==3?0.:lay),B_SEA,ink,0.);break;}}
+ vec3 c=mix(PAPER,o.col,stampMask(o.block,f));c*=1.-.36*o.shade*stampMask(B_SHADE,f);
+ float ink=clamp(o.ink,0.,1.);
+ // weather, drawn on top
+ for(int k=0;k<3;k++){float fk=float(k),sc=7.+5.*fk;vec2 u=f/uRes.y;
+  if(uWeather<1.5){float sp=uWeather<.5?.16:.10;vec2 g=u*sc+vec2(uTime*sp*(3.-fk)*(uWeather<.5?-1.6:-.5)+.3*sin(uTime+u.y*5.),uTime*sp*4.);vec2 gi=floor(g),q=fract(g)-.5;float h=hash(ivec2(gi)+k*91);if(h>uDensity*(uWeather<.5?.26:.42))continue;
+   q-=(vec2(hash(ivec2(gi)+7),hash(ivec2(gi)+13))-.5)*.6;float an=uTime*(1.+h*3.)+h*40.;q=mat2(cos(an),-sin(an),sin(an),cos(an))*q;
+   float d=uWeather<.5?length(q*vec2(1.,1.9+.8*sin(an)))-.095:length(q)-(.035+.055*fract(h*77.));if(d<0.){c=uWeather<.5?mix(PAPER,LEAF,.85*max(uStamp[4],uStamp[0]*.6)):PAPER*1.05;ink=line(d,.012,.01)*.6;}}
+  else{vec2 g=vec2(u.x+u.y*.28,u.y)*vec2(26.+12.*fk,2.2)+vec2(0.,uTime*(7.+fk));g.y+=hash(ivec2(int(floor(g.x)),k))*9.;float h=hash(ivec2(floor(g))+k*51);if(h<uDensity*.42){float d=abs(fract(g.x)-.5);ink=max(ink,smoothstep(.045,.02,d)*step(fract(g.y),.75)*(.45+.4*uHat));}}}
+ outColor=vec4(c,ink);}
+</script>
+<script id="print" type="x">
+// Paper, wood grain, misregistration, border and seal, with a light FXAA over the composed print.
+uniform sampler2D uSheet; uniform vec2 uShift,uOut; uniform float uSeal,uNumber; out vec4 outColor;
+vec3 sheet(vec2 u){vec3 c=texture(uSheet,u+uShift/uRes).rgb;float a=texture(uSheet,u).a;return mix(c,uPal[1],a*.93);}
+float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
+void main(){vec2 u=gl_FragCoord.xy/uOut,p=1./uRes;vec2 f=u*vec2(uOut.x/uOut.y,1.)*900.;
+ vec3 m=sheet(u);float a=lum(sheet(u+vec2(-p.x,-p.y)*.5)),b=lum(sheet(u+vec2(p.x,-p.y)*.5)),c0=lum(sheet(u+vec2(-p.x,p.y)*.5)),d=lum(sheet(u+p*.5)),l=lum(m);
+ float mn=min(l,min(min(a,b),min(c0,d))),mx=max(l,max(max(a,b),max(c0,d)));vec2 dir=vec2(-((a+b)-(c0+d)),(a+c0)-(b+d));
+ dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+max((a+b+c0+d)*.03,.008)),-6.,6.)*p;
+ vec3 A=.5*(sheet(u-dir/6.)+sheet(u+dir/6.)),B=A*.5+.25*(sheet(u-dir*.5)+sheet(u+dir*.5));vec3 c=lum(B)<mn||lum(B)>mx?A:B;
+ float grain=noise(vec2(f.x*.006,f.y*.35))*.6+noise(vec2(f.x*.02,f.y*.9))*.4;float fib=noise(f*.6);
+ float inked=smoothstep(.02,.30,length(c-uPal[0]));c*=1.+inked*(.17*grain-.10)+.035*(fib-.5);
+ float as=uOut.x/uOut.y;vec2 e=min(vec2(u.x*as,u.y),vec2((1.-u.x)*as,1.-u.y));float bd=min(e.x,e.y)+.003*noise(f*.05);
+ c=mix(uPal[0]*(.965+.05*fib),c,smoothstep(.026,.029,bd));
+ float sz=.042*(1.+.9*(1.-uSeal));vec2 q=(vec2((1.-u.x)*as,u.y)-vec2(.105,.115))/sz;
+ float sq=max(abs(q.x),abs(q.y))+.05*noise(f*.12);if(sq<1.&&uSeal>.01){bool cut=sq>.80&&sq<.88;for(float i=0.;i<uNumber;i++){float y=(i-(uNumber-1.)*.5)*.46;float w=i==0.&&uNumber>1.?.58:.42;if(abs(q.y-y+.03*q.x)<.085&&abs(q.x)<w)cut=true;}
+  vec3 red=vec3(.76,.15,.11);c=mix(c,cut?uPal[0]:red*(.9+.2*fib),smoothstep(0.,.6,uSeal)*(noise(f*.35)>.12?1.:.6));}
+ outColor=vec4(c,1.);}
+</script>
+<script>
+const params=new URLSearchParams(location.search),shotTime=params.has('t')?+params.get('t'):null;
+const $=id=>document.getElementById(id),canvas=$('c'),gl=canvas.getContext('webgl2',{preserveDrawingBuffer:true,powerPreference:'high-performance'});
+const fail=m=>{$('err').textContent=m;console.error(m);throw Error(m)};
+if(!gl||!gl.getExtension('EXT_color_buffer_float'))fail('Needs WebGL2 with float render targets');
+function compileProgram(id){const p=gl.createProgram();
+ for(const [type,text] of [[gl.VERTEX_SHADER,`#version 300 es
+void main(){gl_Position=vec4(vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1),0,1);}`],[gl.FRAGMENT_SHADER,$('common').textContent+$(id).textContent]]){
+  const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(id+': '+gl.getShaderInfoLog(s));gl.attachShader(p,s);}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+ const cache={};return{program:p,at:n=>cache[n]??=gl.getUniformLocation(p,n)};}
+const geometry=compileProgram('gbuf'),shading=compileProgram('shade'),printing=compileProgram('print');
+gl.bindVertexArray(gl.createVertexArray());
+// ---------- the fake track: 48 bars at 174 BPM ----------
+const BPM=174,STEP=60/BPM/4,BAR=STEP*16,BARS=48,LENGTH=BAR*BARS,SPEED=993.103/LENGTH;
+const SECTIONS=[['Intro',0],['Build',8],['Drop',16],['Breakdown',32],['Outro',40]];
+// Which 16th steps each drum hits in a given bar.
+function drumSteps(drum,bar){
+ if(drum==='kick')return bar>=16&&bar<32?(bar%4===3?[0,10,13]:[0,10]):bar>=8&&bar<14?[0]:[];
+ if(drum==='snare')return bar>=16&&bar<32?[4,12]:bar===14?[0,4,8,12]:bar===15?[0,2,4,6,8,9,10,11,12,13,14,15]:[];
+ return bar>=16&&bar<32?[0,2,4,6,8,10,12,14]:bar>=4&&bar<14?[2,6,10,14]:[];}
+function sinceHit(drum,time){const bar=Math.floor(time/BAR);for(let b=bar;b>=Math.max(0,bar-1);b--){const hits=drumSteps(drum,b).map(s=>b*BAR+s*STEP).filter(h=>h<=time);if(hits.length)return time-hits.at(-1);}return 9;}
+const smooth=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+// Bars where each colour block is pressed onto the paper and lifted off: sky, land, sea, shade, red.
+const BLOCKS=[[4,46],[8,43],[11,42],[13,36],[16,34]];
+const stampAt=(bar,[on,off])=>Math.min(1,Math.max(0,(bar-on)/.45))*(1-Math.min(1,Math.max(0,(bar-off)/1.5)));
+const hex=s=>s.split(' ').map(h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255));
+// paper ink skyTop glow land rock sea seaMid sun leaf
+const TRACKS=[
+ {name:'Spring dawn',weather:0,pal:hex('f0e2c4 14233f 2c5078 eeb08a 6f8f5e 47687a 17386b 5a93ad d8402a ee9fa6')},
+ {name:'Snow night',weather:1,pal:hex('dfe3e2 0d1428 141d42 6d7fa6 b9c7d2 5b6c90 16224f 5876a3 f6dc8c 33506a')},
+ {name:'Autumn storm',weather:2,pal:hex('ecd9ae 241a1c 40404a d98d4c b9793a 6b4a44 1d4748 5f948a c5381f c4501f')}];
+const mixPal=(a,b,k)=>a.map((c,i)=>c.map((v,j)=>v+(b[i][j]-v)*k));
+const path=z=>14*Math.sin(z*.013)+8*Math.sin(z*.031);
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// ---------- rendering ----------
+const noiseTex=gl.createTexture();{const n=256,values=new Float32Array(n*n),corners=new Float32Array(n*n*4);let seed=1337;
+ for(let i=0;i<n*n;i++){seed=(seed+0x6D2B79F5)|0;let v=Math.imul(seed^seed>>>15,1|seed);v=v+Math.imul(v^v>>>7,61|v)^v;values[i]=((v^v>>>14)>>>0)/4294967296;}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)for(let k=0;k<4;k++)corners[(y*n+x)*4+k]=values[((y+(k>>1))%n)*n+(x+(k&1))%n];
+ gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n,n,0,gl.RGBA,gl.FLOAT,corners);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);}
+const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture();
+let ceiling=9,scale=shotTime===null?.85:1,W=0,H=0;
+function allocate(tex,fbo,slot,internal,type,filter){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,internal,W,H,0,gl.RGBA,type,null);
+ for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+slot,gl.TEXTURE_2D,tex,0);}
+function resize(){const cw=Math.round(innerWidth*devicePixelRatio),ch=Math.round(innerHeight*devicePixelRatio),w=Math.max(2,Math.round(cw*scale)),h=Math.max(2,Math.round(ch*scale));
+ if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}if(w===W&&h===H)return;W=w;H=h;
+ gTex.forEach((t,i)=>allocate(t,gFbo,i,gl.RGBA32F,gl.FLOAT,gl.NEAREST));gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);allocate(sheetTex,sheetFbo,0,gl.RGBA8,gl.UNSIGNED_BYTE,gl.LINEAR);}
+function render(total){resize();const track=Math.floor(total/LENGTH),time=total-track*LENGTH,bar=time/BAR,z=total*SPEED;
+ const env=(d,k)=>Math.exp(-sinceHit(d,time)*k),kick=env('kick',9),snare=env('snare',11),hat=env('hat',22);
+ const waves=smooth(15.6,17.2,bar)*(.72+.28*smooth(23.7,24.6,bar))*(1-smooth(30.6,32.4,bar));
+ const cam=[path(z),9.5+1.2*Math.sin(total*.23)+3.5*smooth(14,17,bar)*(1-smooth(31,34,bar)),z];
+ const fwd=norm(sub([path(z+45),cam[1]+3,z+45],cam)),roll=(path(z+30)-path(z))*-.006+waves*.035*Math.sin(total*1.1),right=norm(cross([Math.sin(-roll),Math.cos(roll),0],fwd)),up=cross(fwd,right);
+ const now=TRACKS[track%3],next=TRACKS[(track+1)%3],pal=mixPal(now.pal,next.pal,smooth(46.8,48,bar));
+ const stamps=BLOCKS.map(b=>stampAt(bar,b));
+ // Each press knocks the colour sheet out of register for a moment.
+ const jolt=BLOCKS.reduce((s,[on])=>s+(bar>on?Math.exp(-(bar-on)*5):0),0),k=H/900;
+ const values={uTime:total,uKick:kick,uSnare:snare,uHat:hat,uWaves:waves,uYaw:Math.atan2(fwd[0],fwd[2]),uWeather:now.weather,
+  uDensity:smooth(3,9,bar)*(.35+.65*smooth(15.5,17,bar))*(1-smooth(40,46,bar)),uSeal:smooth(1,1.35,bar)*(1-smooth(46.5,47.6,bar)),uNumber:track%3+1};
+ const draw=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(prog.program);const u=prog.at;
+  gl.uniform2f(u('uRes'),W,H);gl.uniform2f(u('uOut'),w,h);gl.uniform2f(u('uShift'),(1.3+jolt*9)*k,(-1+jolt*4)*k);gl.uniform3fv(u('uCam'),cam);gl.uniformMatrix3fv(u('uView'),false,[...right,...up,...fwd]);
+  gl.uniform1fv(u('uStamp'),stamps);gl.uniform3fv(u('uPal'),pal.flat());for(const n in values)gl.uniform1f(u(n),values[n]);
+  for(let i=0;i<2;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,inputs[i]?.[1]??null);if(inputs[i])gl.uniform1i(u(inputs[i][0]),i);}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.uniform1i(u('uNoise'),2);gl.drawArrays(gl.TRIANGLES,0,3);};
+ draw(geometry,gFbo,W,H,[]);draw(shading,sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]]]);draw(printing,null,canvas.width,canvas.height,[['uSheet',sheetTex]]);return{track,bar};}
+// ---------- the synthesised music, rendered once up front ----------
+async function renderTrack(){const rate=44100,ac=new OfflineAudioContext(2,Math.ceil(LENGTH*rate),rate),master=ac.createDynamicsCompressor();master.threshold.value=-14;master.ratio.value=5;const out=ac.createGain();out.gain.value=.8;master.connect(out).connect(ac.destination);
+ const noiseBuf=ac.createBuffer(1,rate*2,rate),nd=noiseBuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+ const gainEnv=(t,peak,decay)=>{const g=ac.createGain();g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0008,t+decay);g.connect(master);return g;};
+ const noiseHit=(t,type,freq,peak,decay)=>{const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noiseBuf;f.type=type;f.frequency.value=freq;s.connect(f).connect(gainEnv(t,peak,decay));s.start(t,(t*7.3)%1.5);s.stop(t+decay);};
+ const tone=(t,from,to,sweep,peak,decay,type='sine')=>{const o=ac.createOscillator();o.type=type;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+sweep);o.connect(gainEnv(t,peak,decay));o.start(t);o.stop(t+decay);};
+ const held=(t,len,freq,type,cut,peak,attack,detunes)=>{const f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.setValueAtTime(cut[0],t);f.frequency.linearRampToValueAtTime(cut[1],t+len);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+attack);g.gain.setValueAtTime(peak,t+Math.max(attack,len-.06));g.gain.linearRampToValueAtTime(0,t+len);f.connect(g).connect(master);
+  for(const d of detunes){const o=ac.createOscillator();o.type=type;o.frequency.value=freq;o.detune.value=d;o.connect(f);o.start(t);o.stop(t+len);}};
+ const midi=n=>440*2**((n-69)/12),chords=[[53,60,63,67,72],[49,56,60,63,68],[56,60,63,67,70],[51,58,62,65,70]];
+ for(let b=0;b<BARS;b++){const t0=b*BAR,at=s=>t0+s*STEP;
+  for(const s of drumSteps('kick',b)){tone(at(s),170,46,.09,1,.28);noiseHit(at(s),'highpass',3000,.15,.012);}
+  drumSteps('snare',b).forEach((s,i)=>{const v=b>=16?1:.3+.5*(b-14+s/16)/2;tone(at(s),240,180,.05,.5*v,.13,'triangle');noiseHit(at(s),'bandpass',2300,.9*v,b>=16?.19:.09);});
+  for(const s of drumSteps('hat',b))noiseHit(at(s),'highpass',8500,b>=16?(s%4===2?.24:.13):.12,s%4===2?.07:.035);
+  if(b%2===0){const chord=chords[(b/2)%4],calm=b<16||b>=32;const open=b<16?400+b*170:b>=32?1500-(b-32)*70:900;for(const n of chord)held(t0,BAR*2,midi(n),'sawtooth',[open,open+(b<16?300:0)],calm?.035:.02,calm?.5:.05,[-9,8]);}
+  if(b>=16&&b<32){const root=midi(chords[Math.floor(b/2)%4][0]-24);for(const [s,l,m] of [[0,3,1],[3,3,1],[6,2,1.5],[10,2,1],[12,4,b%2?1.2:1]]){held(at(s),l*STEP,root*m,'sine',[300,300],.42,.008,[0]);held(at(s),l*STEP,root*2*m,'sawtooth',[b>=24?1500:850,220],.10,.008,[-16,15,3]);}}
+ }
+ const riser=ac.createBufferSource(),rf=ac.createBiquadFilter(),rg=ac.createGain();riser.buffer=noiseBuf;riser.loop=true;rf.type='bandpass';rf.frequency.setValueAtTime(400,BAR*12);rf.frequency.exponentialRampToValueAtTime(7000,BAR*16);rg.gain.setValueAtTime(0,BAR*12);rg.gain.linearRampToValueAtTime(.22,BAR*15.9);rg.gain.linearRampToValueAtTime(0,BAR*16);riser.connect(rf).connect(rg).connect(master);riser.start(BAR*12);riser.stop(BAR*16);
+ for(const b of [16,24,32])noiseHit(b*BAR,'highpass',4000,.4,1.8);
+ return ac.startRendering();}
+// ---------- playback and controls ----------
+if(shotTime!==null){$('start').remove();render(shotTime*1);document.title='ready';}
+else{let audio=null,buffer=null,source=null,origin=0,paused=null,muted=false,volume=null;const clock=()=>audio?audio.currentTime:performance.now()/1000;const position=()=>paused??clock()-origin;
+ function seek(t){t=Math.max(0,t);origin=clock()-t;if(paused!==null)paused=t;if(source){source.stop();source=null;}if(audio&&paused===null){source=audio.createBufferSource();source.buffer=buffer;source.loop=true;source.connect(volume);source.start(0,t%LENGTH);}}
+ const pending=renderTrack();let musicReady=false;pending.catch(()=>{}).finally(()=>musicReady=true);const bar=$('bar');let idle;const wake=()=>{bar.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>bar.classList.add('idle'),2500)};
+ const add=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=()=>{fn(b);b.blur();wake()};bar.append(b);return b;};
+ const trackIndex=()=>Math.floor(position()/LENGTH);
+ const sectionButtons=SECTIONS.map(([n,b])=>add(n,()=>seek((trackIndex()+b/BARS)*LENGTH+.001)));bar.append(document.createElement('span'));
+ const trackButtons=TRACKS.map((t,i)=>add(`${i+1} ${t.name}`,()=>seek(i*LENGTH+(position()%LENGTH))));bar.append(document.createElement('span'));
+ const mute=add('Mute',b=>{muted=!muted;if(volume)volume.gain.value=muted?0:.7;b.textContent=muted?'Unmute':'Mute'});
+ const togglePause=()=>{if(paused===null){paused=position();source?.stop();source=null;}else{const t=paused;paused=null;seek(t);}};
+ $('start').onclick=async()=>{const b=$('start');b.textContent='Preparing the track...';b.disabled=true;const context=new AudioContext();try{buffer=await pending;volume=context.createGain();volume.gain.value=muted?0:.7;volume.connect(context.destination);await context.resume();audio=context;b.remove();paused=null;seek(0);}catch(e){fail('Audio failed: '+e.message)}};
+ addEventListener('pointermove',wake);addEventListener('keydown',e=>{if(e.key===' '&&audio){e.preventDefault();togglePause()}if(TRACKS[+e.key-1])trackButtons[+e.key-1].click();if(e.key==='m')mute.click();
+  if(e.key==='ArrowRight')seek(position()+BAR*4);if(e.key==='ArrowLeft')seek(position()-BAR*4);if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+ seek(0);wake();let last=performance.now(),sum=0,frames=0;
+ requestAnimationFrame(function tick(now){const dt=now-last;last=now;if(dt<500){sum+=dt;if(++frames===40){const avg=sum/40;if(musicReady){if(avg>23&&scale>.5){scale=Math.max(.5,scale*.88);ceiling=scale;}else if(avg<17.5){ceiling*=1.004;if(scale<Math.min(1,ceiling*.97))scale=Math.min(1,scale*1.05);}}sum=frames=0;}}
+  const s=render(Math.max(0,position()));const active=SECTIONS.findLastIndex(x=>s.bar>=x[1]);sectionButtons.forEach((b,i)=>b.setAttribute('aria-pressed',i===active));trackButtons.forEach((b,i)=>b.setAttribute('aria-pressed',i===s.track%3));requestAnimationFrame(tick)});}
+</script></html>

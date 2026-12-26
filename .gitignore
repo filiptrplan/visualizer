@@ -1,0 +1,6 @@
+# Music files are copyrighted; put your own in songs/
+songs/*
+!songs/.gitkeep
+# Rendered test images
+style-lab/shots/*
+!style-lab/shots/.gitkeep
