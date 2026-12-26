@@ -130,6 +130,13 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
 - **Scale 1.0**: City `shade` `2.04 → 1.88 ms`, `ringTunnel` `4.14 → 3.90 ms`
 - **Scale 1.5**: City med GPU `7.31 → 6.91 ms` (-5%), `shade` `4.66 → 4.26 ms`, worst GPU `8.55 → 7.97 ms`
 
+### 7. Half-resolution City SSR (`W/2 × H/2`) with premultiplied-alpha full-res composite (`world.html`)
+- Moved City's 20-step wet-surface SSR raymarch (`citySSR`) to a half-resolution `RGBA8` target (`ssrFbo`), picking a valid wet pixel from each 2×2 quad and outputting premultiplied alpha (`vec4(c/1.6, 1)` for wet, `vec4(0)` for dry) so bilinear upsampling in `cityComp` (`sr.rgb / sr.a`) has zero curb/building edge halos while puddle masks, Fresnel, and fog remain full resolution.
+- Visual check: City SSIM 0.9862 (PSNR 42.1 dB) vs step 6, visually indistinguishable on all 18 events.
+- **Scale 1.0**: City med GPU `3.54 → 3.37 ms`, `shade` `1.88 → 1.57 ms` (-16%)
+- **Scale 1.5**: City med GPU `6.91 → 5.91 ms` (-14%), `shade` `4.26 → 3.38 ms` (-21%), worst GPU `7.97 → 7.00 ms`
+
+
 
 
 

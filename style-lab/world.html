@@ -355,17 +355,31 @@ void main(){vec2 uv=gl_FragCoord.xy/uOut;float x=(uv.x-.5)*6.2831853,phi=mix(-.3
 #define HAZE uPal[3]
 #define LAMP uPal[8]
 uniform sampler2D uSheet,uSky;
-vec3 smog(float y){return mix(HAZE*(.42+.25*uMel),uPal[2]*.9,smoothstep(-.05,.55,y))*(1.-.35*uTension);}
 vec3 skyEnv(vec3 r){return texture(uSky,vec2(atan(r.x,r.z)*.15915494+.5,(asin(clamp(r.y,-1.,1.))+.35)*.5206174)).rgb*2.;}
-void main(){vec2 f=gl_FragCoord.xy;ivec2 i=ivec2(f);vec4 s0=texelFetch(uSheet,i,0);
- if(s0.a<.5){outColor=vec4(s0.rgb,0.);return;}
- vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 p=P.xyz,rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal)),col=s0.rgb*1.6;
- float t=max(distance(p,uCam),.1);
+void main(){ivec2 b=ivec2(gl_FragCoord.xy)*2,i=b;bool found=false;
+ if(texelFetch(uSheet,b,0).a>=.5){found=true;}
+ else if(texelFetch(uSheet,min(b+ivec2(1,0),ivec2(uRes)-1),0).a>=.5){i=min(b+ivec2(1,0),ivec2(uRes)-1);found=true;}
+ else if(texelFetch(uSheet,min(b+ivec2(0,1),ivec2(uRes)-1),0).a>=.5){i=min(b+ivec2(0,1),ivec2(uRes)-1);found=true;}
+ else if(texelFetch(uSheet,min(b+ivec2(1,1),ivec2(uRes)-1),0).a>=.5){i=min(b+ivec2(1,1),ivec2(uRes)-1);found=true;}
+ if(!found){outColor=vec4(0.);return;}
+ vec2 f=vec2(i)+.5;vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 p=P.xyz,rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal));
  float puddle=m==2.?1.:smoothstep(.44,.60,noise(p.xz*vec2(.24,.10))+.18*noise(p.xz*.9));float ruf=m==2.?.07:mix(.20,.018,puddle);
  vec3 n=normalize(N.xyz+vec3(noise(p.xz*2.3+uTime*.6)-.5,0.,noise(p.xz*1.9-uTime*.5)-.5)*ruf);vec3 r=reflect(rd,n);r.y=abs(r.y);
  vec3 pV=(p-uCam)*uView,rV=r*uView;vec2 proj=vec2(uFocal*uRes.y/uRes.x,uFocal)*.5;vec3 c=vec3(0.);bool hit=false;float s=.7;
  for(int k=0;k<20;k++){vec3 q=pV+rV*s;if(q.z<.5)break;vec2 u=q.xy/q.z*proj+.5;if(any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;ivec2 j=ivec2(u*uRes);vec4 N2=norAt(j);if(N2.w>.5&&floor(N2.w)!=2.&&!particle(N2.w)){vec4 P2=posAt(j);float t2=distance(P2.xyz,uCam),gap=length(q)-t2;if(gap>0.&&gap<s*.45+2.){c=texelFetch(uSheet,j,0).rgb*1.6;hit=true;break;}}s*=1.30;}
  if(!hit)c=skyEnv(r);
+ outColor=vec4(min(c/1.6,vec3(1.)),1.);}
+</script>
+<script id="shadeCityComp" type="x">
+#define HAZE uPal[3]
+uniform sampler2D uSheet,uSSR;
+vec3 smog(float y){return mix(HAZE*(.42+.25*uMel),uPal[2]*.9,smoothstep(-.05,.55,y))*(1.-.35*uTension);}
+void main(){vec2 f=gl_FragCoord.xy;ivec2 i=ivec2(f);vec4 s0=texelFetch(uSheet,i,0);
+ if(s0.a<.5){outColor=vec4(s0.rgb,0.);return;}
+ vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 p=P.xyz,rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal)),col=s0.rgb*1.6;
+ float t=max(distance(p,uCam),.1);
+ float puddle=m==2.?1.:smoothstep(.44,.60,noise(p.xz*vec2(.24,.10))+.18*noise(p.xz*.9));
+ vec4 sr=texture(uSSR,f/uRes);vec3 c=sr.a>.01?sr.rgb/sr.a*1.6:vec3(0.);
  float fr=mix(.12,1.,pow(1.-abs(dot(rd,N.xyz)),2.5));col=col*mix(1.,.45,puddle)+c*fr*mix(.45,1.,puddle);
  int b=m==1.?B_LAND:B_SEA;float on=stampMask(b,f);col=mix(mix(uPal[0],smog(.1)*.5,.18),col,on);
  float low=exp(-max(p.y,0.)*.022),fog=1.-exp(-t*mix(.0045,.0100,low));fog*=mix(.45,1.,on);col=mix(col,smog(clamp(rd.y+.05,0.,1.))*(1.+.35*uKick*low),clamp(fog,0.,.95));
@@ -587,10 +601,10 @@ const programs={ground:geometryProgram(['vsGround'],'#define GROUND\n'),wave:geo
 programs.actor=geometryProgram(['vsProp'],'#define KIND 8\n');programs.spine=geometryProgram(['vsSpine']);programs.cave=geometryProgram(['vsCave']);
 ['tree','cloud','crane','boat','torii','pagoda','fuji'].forEach((k,i)=>programs[k]=geometryProgram(['vsProp'],`#define KIND ${i}\n`));
 programs.tower=geometryProgram(['vsProp'],'#define KIND 9\n');programs.petal=geometryProgram(['vsProp'],'#define KIND 7\n');
-const shadings=[screenProgram(['shade','shadeInk']),screenProgram(['shade','shadeInk'],'#define GREEK\n'),screenProgram(['shade','shadeCity']),screenProgram(['shade','shadeSpace'])],citySkyProg=screenProgram(['citySkyFS']),citySSR=screenProgram(['shade','shadeCitySSR']),bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
+const shadings=[screenProgram(['shade','shadeInk']),screenProgram(['shade','shadeInk'],'#define GREEK\n'),screenProgram(['shade','shadeCity']),screenProgram(['shade','shadeSpace'])],citySkyProg=screenProgram(['citySkyFS']),citySSR=screenProgram(['shade','shadeCitySSR']),cityComp=screenProgram(['shade','shadeCityComp']),bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
 // ---------- targets ----------
-const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),sheet2Fbo=gl.createFramebuffer(),skyFbo=gl.createFramebuffer(),bloomFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),sheet2Tex=gl.createTexture(),skyTex=gl.createTexture(),bloomTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
-let ceiling=9,scale=1,W=0,H=0,BW=0,BH=0;
+const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),sheet2Fbo=gl.createFramebuffer(),ssrFbo=gl.createFramebuffer(),skyFbo=gl.createFramebuffer(),bloomFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),sheet2Tex=gl.createTexture(),ssrTex=gl.createTexture(),skyTex=gl.createTexture(),bloomTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
+let ceiling=9,scale=1,W=0,H=0,HW=0,HH=0,BW=0,BH=0;
 function allocate(tex,fbo,slot,internal,format,type,filter,w,h){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,internal,w,h,0,format,type,null);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);}
 gl.activeTexture(gl.TEXTURE0);allocate(shadowTex,shadowFbo,gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.NEAREST,SHADOW,SHADOW);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
 allocate(skyTex,skyFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,1024,256);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
@@ -598,6 +612,7 @@ function resize(){const cw=Math.round(innerWidth*devicePixelRatio),ch=Math.round
  gTex.forEach((t,i)=>allocate(t,gFbo,gl.COLOR_ATTACHMENT0+i,i?gl.RGBA16F:gl.RGBA32F,gl.RGBA,i?gl.HALF_FLOAT:gl.FLOAT,gl.NEAREST,W,H));gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,W,H);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
  allocate(sheetTex,sheetFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,W,H);
  allocate(sheet2Tex,sheet2Fbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.NEAREST,W,H);
+ HW=Math.max(2,W>>1);HH=Math.max(2,H>>1);allocate(ssrTex,ssrFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,HW,HH);
  BW=Math.max(2,W>>2);BH=Math.max(2,H>>2);allocate(bloomTex,bloomFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,BW,BH);}
 // ---------- rendering one moment of the song ----------
 const LIGHT=norm([.78,.56,.12]),lightRight=norm(cross([0,1,0],LIGHT)),lightUp=cross(LIGHT,lightRight);
@@ -646,7 +661,7 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(emptyVao);
  const screen=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);use(prog);gl.uniform2f(u('uOut'),w,h);inputs.forEach(([n,t],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u(n),i);});gl.drawArrays(gl.TRIANGLES,0,3);};
  if(theme===2){screen(citySkyProg,skyFbo,1024,256,[]);
-  if(curl<.01){screen(shadings[2],sheet2Fbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSky',skyTex]]);screen(citySSR,sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex],['uSky',skyTex]]);}
+  if(curl<.01){screen(shadings[2],sheet2Fbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSky',skyTex]]);screen(citySSR,ssrFbo,HW,HH,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex],['uSky',skyTex]]);screen(cityComp,sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex],['uSSR',ssrTex]]);}
   else screen(shadings[2],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSky',skyTex]]);}
  else screen(shadings[theme],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uShadow',shadowTex]]);for(let i=0;i<4;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  // The glow reads blurred copies of the picture, so only the glowing themes pay for them.
