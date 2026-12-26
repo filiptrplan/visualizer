@@ -27,5 +27,6 @@ const THEMES=[
  ARCADE_WORLD,
  SOUND_WORLD,
  DINO_WORLD,
+ CLOCKWORK_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
