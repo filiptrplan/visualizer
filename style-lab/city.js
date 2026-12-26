@@ -1,4 +1,5 @@
 // Neon city: models and events. Materials 30 tower, 31-33 neon tubes, 34 dark metal, 35 screen.
+modelWorld='Cyberpunk city';
 Object.assign(M,{tower:30,neonA:31,neonB:32,neonC:33,metal:34,screen:35});
 // Lays a flat model upright so its top faces the camera.
 const standUp=b=>{for(let i=0;i<b.v.length;i+=7)for(const k of[0,3]){const y=b.v[i+k+1];b.v[i+k+1]=b.v[i+k+2];b.v[i+k+2]=-y;}};

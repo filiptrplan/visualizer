@@ -1,6 +1,10 @@
 // 3D models for the events. Material numbers are listed next to the shaders in world.html.
 const M={white:8,ink:9,red:10,wood:12,roof:14,cave:15,lantern:16,scale:17,eye:18,bamboo:20,fire:21,bone:22,leaf:6,trunk:5,rock:15};
-const build=(name,fn)=>{const b=new Builder();fn(b);meshes[name]=b.done();};
+// Models are built the first time they are needed. Those of a world are built when it opens, the rest whenever the page is idle.
+const modelsToBuild=new Map();let modelWorld='shared';
+const build=(name,fn)=>{const world=modelWorld;Object.defineProperty(meshes,name,{configurable:true,enumerable:true,get(){modelsToBuild.delete(name);const b=new Builder();fn(b);const mesh=b.done();Object.defineProperty(meshes,name,{value:mesh,writable:true,configurable:true,enumerable:true});return mesh;}});modelsToBuild.set(name,world);};
+const buildModels=world=>{for(const[name,w]of[...modelsToBuild])if(w===world||w==='shared')meshes[name];};
+const buildWhenIdle=()=>requestIdleCallback(idle=>{for(const name of[...modelsToBuild.keys()]){if(idle.timeRemaining()<4)break;meshes[name];}if(modelsToBuild.size)buildWhenIdle();});
 const cone=(b,from,to,r,mat,n=6)=>b.tube([from,to.map((v,i)=>(v+from[i])/2),to],[r,r*.6,r*.04],mat,n);
 const TAU=Math.PI*2;
 // Arched bridge across the path (x), camera passes underneath.

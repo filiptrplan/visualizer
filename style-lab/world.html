@@ -34,8 +34,17 @@ float cityHeight(vec2 p){float a=abs(p.x-path(p.y));return mix(.35+.35*smoothste
 float moonHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoothstep(8.,70.,d),h=v*(noise(p*.017)*noise(p*.031+5.)*(38.+60.*wd.g))+(noise(p*.06)-.5)*3.;
  for(int k=0;k<2;k++){float s=k==0?52.:19.;vec2 c=floor(p/s),o=vec2(hash(ivec2(c)+40*k),hash(ivec2(c)+91+k));float R=s*(.16+.17*hash(ivec2(c)+7)),q=length(p-(c+.33+.34*o)*s)/R;h+=R*(q<1.?.30*(q*q-1.)+.10:.10*exp(-(q-1.)*5.))*(k==0?mix(.35,1.,v):1.);}
  return mix(h,-95.,smoothstep(.3,.95,wd.r))+ripple(p);}
+// Abyss: a sea floor of ridges and sand that can drop away into a trench.
+float abyssHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoothstep(9.,58.,d),n=noise(p*.021),q=1.-abs(2.*noise(p*.034+11.)-1.);float h=v*(n*22.+q*q*(20.+46.*wd.g))+(noise(p*.07)-.5)*3.+.25*sin(p.y*.8+4.*noise(p*.09));return mix(h,-70.+30.*n,smoothstep(.45,.95,wd.r))+ripple(p);}
+// Desert: long dunes, and flat-topped mesas further out. The sea is a mirror of shallow water.
+float desertHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoothstep(7.,46.,d),w=p.x*.035+p.y*.021+1.6*noise(p*.013),f=fract(w),dune=f<.72?smoothstep(0.,.72,f):1.-smoothstep(.72,1.,f);float m=smoothstep(.60,.66,noise(p*.0125+31.))*smoothstep(44.,72.,d),top=24.+30.*wd.g+9.*noise(p*.008);float mesa=m*(top+3.*noise(p*.11))+smoothstep(.50,.62,noise(p*.0125+31.))*smoothstep(38.,72.,d)*7.;
+ return mix(v*dune*(5.+7.*wd.g)*(1.-m)+mesa+(noise(p*.05)-.5)*1.4,-3.+mesa*.9,smoothstep(.3,.85,wd.r))+ripple(p);}
+// Body: swollen tissue with soft folds that rises into walls on both sides.
+float bodyHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),v=smoothstep(7.,60.,d);vec2 q=p*.09+1.5*vec2(noise(p*.03),noise(p*.03+9.));float lump=noise(q)*.65+noise(q*2.1)*.35,fold=1.-abs(2.*noise(p*.045+3.)-1.);return mix(v*v*(30.+30.*wd.g)+v*fold*9.+lump*4.*(.35+v)-1.,-4.+v*v*34.+v*lump*5.,wd.r)+ripple(p)*1.3;}
+// Dream: a polished plain with a few smooth hills.
+float dreamHeight(vec2 p){vec2 wd=worldAt(p.y);float d=abs(p.x-path(p.y)),h=smoothstep(26.,90.,d)*pow(noise(p*.012+5.),2.)*(26.+60.*wd.g);return mix(h,-3.+h*.6,smoothstep(.3,.85,wd.r))+ripple(p)*.9;}
 float height(vec2 p,int oct){
- if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);
+ if(uTheme==2)return cityHeight(p);if(uTheme==3)return moonHeight(p);if(uTheme==4)return abyssHeight(p);if(uTheme==5)return desertHeight(p);if(uTheme==6)return bodyHeight(p);if(uTheme==7)return dreamHeight(p);
  float d=abs(p.x-path(p.y)),valley=smoothstep(6.,62.,d),sea,e;vec2 wd=worldAt(p.y);sea=wd.r;e=wd.g;
  vec2 q=p*.0135; float a=.55,s=0.,w=1.;
  if(sea<.999)for(int i=0;i<oct;i++){float n=1.-abs(2.*noise(q)-1.);n*=n;s+=a*n*w;w=clamp(n*1.6,0.,1.);q=mat2(1.6,1.2,-1.2,1.6)*q+7.3;a*=.48;}
@@ -65,6 +74,7 @@ void main(){vec3 n=vNor;
  if(!uShadowPass&&!uSea){float t=distance(vPos,uCam),e=max(.07,.0024*t);int o=t>150.?5:7;vec2 p=vPos.xz;
   n=vec3(height(p-vec2(e,0),o)-height(p+vec2(e,0),o),2.*e,height(p-vec2(0,e),o)-height(p+vec2(0,e),o));}
 #endif
+ if(floor(vMat+.5)==40.&&hash(ivec2(gl_FragCoord.xy)+int(uTime*30.)*17)>.02+.20*vPar)discard; // beams of light are thin clouds of dots
  n=normalize(n);gPos=vec4(vPos,vPar);gNor=vec4(n,vMat+.004);}
 </script>
 <!-- Materials: 1 land 2 sea 3 wave(+u) 4 foam 5 trunk 6 leaf 7 cloud 8 white 9 ink 10 red gate 11 fuji 12 wood 13 petal 14 roof -->
@@ -188,7 +198,7 @@ vec4 posAt(ivec2 i){return texelFetch(uPos,clamp(i,ivec2(0),ivec2(uRes)-1),0);} 
 float stampMask(int b,vec2 f){float p=uStamp[b];return smoothstep(0.,.07,p*1.35-(f.x/uRes.x*.75+noise(f/uRes.y*14.+float(b)*9.)*.3));}
 float line(float d,float w,float px){return smoothstep(w+px,w-px*.3,abs(d));}
 float litAt(vec3 p,vec3 n){vec3 r=(p+n*.35+LIGHT*.25-uLightCenter)*uLight;vec2 u=r.xy/LSIZE*.5+.5;if(any(lessThan(u,vec2(.002)))||any(greaterThan(u,vec2(.998))))return 1.;return texture(uShadow,u).r<(-r.z/260.*.5+.5)-.0012?0.:1.;}
-bool particle(float m){return fract(m)>.2&&floor(m)!=3.||floor(m)==13.;}
+bool particle(float m){return floor(m)==40.||fract(m)>.2&&floor(m)!=3.||floor(m)==13.;}
 // Ink where the neighbour leaves this surface's plane, turns sharply, or is another material.
 float inkEdge(ivec2 i,vec4 P,vec4 N,float t,int w){float e=0.;float mc=floor(N.w);
  for(int k=0;k<4;k++){ivec2 o=k==0?ivec2(w,0):k==1?ivec2(-w,0):k==2?ivec2(0,w):ivec2(0,-w);vec4 n=norAt(i+o),p=posAt(i+o);if(particle(n.w))continue;float mn=floor(n.w);
@@ -353,6 +363,9 @@ void main(){vec2 u=gl_FragCoord.xy/uOut,p=1./uRes;vec2 f=u*vec2(uOut.x/uOut.y,1.
  // Film look: soft glow around lights, cool shadows, warm highlights, grain.
  vec2 q0=u-.5;float ab=(.0008+.0022*uKick)*dot(q0,q0)*4.;c.r=sheet(u+q0*ab).r;c.b=sheet(u-q0*ab).b;vec3 gl=bloom(u);c=c*2.35+max(gl-.08,0.)*2.1+gl*.25;c=c*(c*2.51+.03)/(c*(c*2.43+.59)+.14);float lu=lum(c);c=mix(vec3(lu),c,1.16);c+=vec3(-.012,.004,.016)*(1.-smoothstep(0.,.35,lu));c*=1.-.75*dot(q0,q0);
  outColor=vec4(c+(hash(ivec2(gl_FragCoord.xy)+int(uTime*24.)*31)-.5)*.045,1.);return;
+#elif STYLE==4
+ // Clean picture with a soft glow, a little grain and dark corners.
+ {vec2 q0=u-.5;vec3 g=bloom(u);c=c+max(g-.35,0.)*.75;c*=1.-.55*dot(q0,q0);outColor=vec4(c+(hash(ivec2(gl_FragCoord.xy)+int(uTime*24.)*31)-.5)*.028,1.);return;}
 #elif STYLE==3
  {float as=uOut.x/uOut.y;c+=max(bloom(u)-.30,0.)*.7;float fib=noise(f*.6);vec2 e=min(vec2(u.x*as,u.y),vec2((1.-u.x)*as,1.-u.y));c*=.97+.06*(hash(ivec2(gl_FragCoord.xy))-.5)*2.;outColor=vec4(mix(vec3(.94,.89,.78)*(.96+.05*fib),c,smoothstep(.020,.022,min(e.x,e.y))),1.);return;}
 #endif
@@ -494,7 +507,7 @@ meshes.claw=new Builder().surface(6,5,4,(u,v)=>{const a=u*6.2832,r=(1-v)**.7;ret
  b.tube([[0,12.3,0],[0,16,0]],[.16,.03],5,6);meshes.pagoda=b.done();}
 meshes.fuji=new Builder().surface(120,26,11,(u,v)=>{const a=u*6.2832,h=1-v;const r=.085+(1-.085)*v**1.75+.0;return[r*Math.cos(a),h-(v<.02?.03:0),r*Math.sin(a)]},()=>[0,-.5,0]).done();
 meshes.petal=new Builder().surface(6,4,13,(u,v)=>{const a=u*6.2832;return[v*Math.cos(a)*.72,.35*v*v*Math.cos(a)**2,v*Math.sin(a)*(1+.18*Math.cos(a))]},()=>[0,-2,0]).done();
-</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="live.js"></script>
+</script><script src="creatures.js"></script><script src="scenes.js"></script><script src="greek.js"></script><script src="city.js"></script><script src="space.js"></script><script src="painted.js"></script><script src="abyss.js"></script><script src="live.js"></script>
 <script src="themes.js"></script><script>
 // ---------- programs ----------
 const text=id=>$(id).textContent;
@@ -507,7 +520,9 @@ const programs={ground:geometryProgram(['vsGround'],'#define GROUND\n'),wave:geo
 programs.actor=geometryProgram(['vsProp'],'#define KIND 8\n');programs.spine=geometryProgram(['vsSpine']);programs.cave=geometryProgram(['vsCave']);
 ['tree','cloud','crane','boat','torii','pagoda','fuji'].forEach((k,i)=>programs[k]=geometryProgram(['vsProp'],`#define KIND ${i}\n`));
 programs.tower=geometryProgram(['vsProp'],'#define KIND 9\n');programs.petal=geometryProgram(['vsProp'],'#define KIND 7\n');
-const shadings=[screenProgram(['shade','shadeInk']),screenProgram(['shade','shadeInk'],'#define GREEK\n'),screenProgram(['shade','shadeCity']),screenProgram(['shade','shadeSpace'])],printings=[0,1,2,3].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
+// Every world's picture has its own shader, compiled the first time that world is shown.
+const shadings=[],shadingFor=i=>shadings[i]??=THEMES[i].shader?compileProgram(FULL,text('common')+text('shade')+THEMES[i].shader):screenProgram(...[[['shade','shadeInk']],[['shade','shadeInk'],'#define GREEK\n'],[['shade','shadeCity']],[['shade','shadeSpace']]][i]);
+const printings=[0,1,2,3,4].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
 // ---------- targets ----------
 const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
 let ceiling=9,scale=1,W=0,H=0;
@@ -531,7 +546,7 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  const jolt=Math.min(1.5,C.presses.reduce((s,on)=>s+(time>on?Math.exp(-(time-on)*4):0),0)),k=H/900,texel=2*170/SHADOW;
  const c0=[cam[0]+fwd[0]*105,8,cam[2]+fwd[2]*105],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],snap=v=>Math.round(v/texel)*texel,a=snap(dot(c0,lightRight)),b=snap(dot(c0,lightUp)),d=dot(c0,LIGHT),center=[0,1,2].map(i=>lightRight[i]*a+lightUp[i]*b+LIGHT[i]*d);
  const density=at('density'),values={uTime:time,uKick:kick,uSnare:snare,uHat:hat,uWaves:waves,uWeather:weather,uDensity:density,uBass:bass,uRoll:at('roll'),uTension:tension,uCurl:curl,uTwist:curl*(.0035+.004*Math.sin(time*.5)),uMel:melody,uNight:at('night'),uBolt:Math.max(bolt,at('storm')>.5?snare:0),uScatter:scatter,uDrain:at('drain'),uFocal:1.22-.20*barrel-.24*punch+.26*tension+.03*kick,uSwell:.35+1.0*waves,uSeal:smooth(1.5,2.1,time)*(1-smooth(song.duration-2.5,song.duration-1,time)),uNumber:Math.min(3,1+passed.length)};
- let u;const use=prog=>{gl.useProgram(prog.program);u=prog.at;gl.uniform1i(u('uTheme'),theme);gl.uniform2f(u('uRes'),W,H);gl.uniform2f(u('uOut'),canvas.width,canvas.height);gl.uniform2f(u('uShift'),(1.3+jolt*9)*k,(-1+jolt*4)*k);gl.uniform3fv(u('uCam'),cam);gl.uniformMatrix3fv(u('uView'),false,[...right,...up,...fwd]);
+ let u;const use=prog=>{gl.useProgram(prog.program);u=prog.at;gl.uniform1i(u('uTheme'),THEME.terrain??theme);gl.uniform2f(u('uRes'),W,H);gl.uniform2f(u('uOut'),canvas.width,canvas.height);gl.uniform2f(u('uShift'),(1.3+jolt*9)*k,(-1+jolt*4)*k);gl.uniform3fv(u('uCam'),cam);gl.uniformMatrix3fv(u('uView'),false,[...right,...up,...fwd]);
   gl.uniform3fv(u('uLightCenter'),center);gl.uniformMatrix3fv(u('uLight'),false,[...lightRight,...lightUp,...LIGHT]);gl.uniform1fv(u('uStamp'),stamps);gl.uniform3fv(u('uPal'),pal.flat());for(const n in values)gl.uniform1f(u(n),values[n]);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,noiseTex);gl.uniform1i(u('uNoise'),4);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,stripTex);gl.uniform1i(u('uStrip'),5);};
  const drawMesh=(mesh,count=1)=>{gl.bindVertexArray(mesh.vao);gl.drawElementsInstanced(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0,count);};
  const nearby=(list,ahead=430)=>list.filter(o=>o[0]>z-70&&o[0]<z+ahead);
@@ -539,12 +554,12 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  const slope=q=>Math.atan2(path(q+1)-path(q-1),2);let shadowPass=false;
  const scene=()=>{
   use(programs.ground);gl.uniform1i(u('uShadowPass'),shadowPass);
-  for(const sea of[0,1]){if(sea&&(shadowPass||theme===3))continue;gl.uniform1i(u('uSea'),sea);let hole=[1,1,-1,-1].map(v=>v*1e9);for(let L=0;L<4;L++){const s=.8*2**L,g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(u('uOrigin'),ox,oz);gl.uniform1f(u('uCell'),s);gl.uniform4fv(u('uHole'),hole);if(!(shadowPass&&L===3))drawMesh(ground);const r=N_GRID/2*s;hole=[ox-r,oz-r,ox+r,oz+r];}}
+  for(const sea of[0,1]){if(sea&&(shadowPass||THEME.dry))continue;gl.uniform1i(u('uSea'),sea);let hole=[1,1,-1,-1].map(v=>v*1e9);for(let L=0;L<4;L++){const s=.8*2**L,g=2*s,ox=Math.round(cam[0]/g)*g,oz=Math.round((z+s*70)/g)*g;gl.uniform2f(u('uOrigin'),ox,oz);gl.uniform1f(u('uCell'),s);gl.uniform4fv(u('uHole'),hole);if(!(shadowPass&&L===3))drawMesh(ground);const r=N_GRID/2*s;hole=[ox-r,oz-r,ox+r,oz+r];}}
   if(waves>.001||bigWave){const list=(waves>.001?nearby(plan.waves,300):[]).map(o=>{const giant=o[6]>4;let rise=waves*(1-smooth(130,280,o[0]-z));
     if(giant){const B=plan.barrels.find(x=>x.mid===o[0]);rise=waves*smooth(B.from-1.9*bar,B.from-.3*bar,time)*(1-smooth(B.to+1,B.to+3,time));}
     else if(cueAt(C.sea,plan.ahead?tAt(o[0]):Math.min(time,tAt(o[0])))<.75)rise=0;return[o.slice(0,4),[o[4],o[5],o[6],rise],o];}).filter(w=>w[1][3]>.03);if(bigWave)list.push(bigWave);
    const size=o=>Math.round(o[4]*3.4);for(const[name,mesh,count]of[['wave',waveMesh,()=>1],['claw',meshes.claw,o=>size(o)],['foam',meshes.bead,o=>size(o)]]){if(shadowPass&&name==='foam')continue;use(programs[name]);gl.uniform1i(u('uShadowPass'),shadowPass);for(const[A,B,o]of list){gl.uniform4fv(u('uWaveA'),A);gl.uniform4fv(u('uWaveB'),B);gl.uniform1f(u('uCount'),count(o));drawMesh(mesh,count(o));}}}
-  use(theme===2?programs.tower:programs.tree);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.tree],28*(shadowPass?26:34));
+  use(THEME.towers?programs.tower:programs.tree);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.tree],28*(shadowPass?26:34));
   const inBarrel=q=>plan.barrels.some(x=>tAt(q)>x.from-2&&tAt(q)<x.to+2);
   placed('torii',plan.gates.filter(g=>g.z>z-30&&g.z<z+430&&(g.born===undefined||time>=g.born)).slice(0,24).map(g=>[path(g.z),(g.size>1?-1:-.5)-(g.born===undefined?0:30*(1-smooth(0,.7,time-g.born))),g.z,g.size,slope(g.z)]),THEME.gate);
   const boats=[],pagodas=[];for(let i=Math.floor((z-70)/64);i*64<z+430;i++){const q=i*64+30*random(i,11);if(i>1&&seaThere(q)>.8&&!inBarrel(q)){const s=random(i,12)<.5?-1:1;boats.push([path(q)+s*(12+8*random(i,13)),0,q,.9+.3*random(i,14),slope(q)+.5*s+.15*Math.sin(time*.5+i)]);}}
@@ -554,17 +569,17 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
   for(const v of caves){use(programs.cave);gl.uniform1i(u('uShadowPass'),shadowPass);gl.uniform4fv(u('uCave'),v);drawMesh(waveMesh);}
   placed('boat',boats,THEME.boat);placed('pagoda',pagodas,THEME.landmark);
   use(programs.crane);gl.uniform1i(u('uShadowPass'),shadowPass);drawMesh(meshes[THEME.flyer],7);
-  if(!shadowPass){if(theme<2){use(programs.cloud);drawMesh(meshes.sphere,4*5*5);use(programs.fuji);drawMesh(meshes.fuji);}const n=Math.floor(density*(weather===2?1300:weather===1?1500:900));if(n){use(programs.petal);drawMesh(meshes.petal,n);}}};
+  if(!shadowPass){if(theme<2||THEME.clouds){use(programs.cloud);drawMesh(meshes.sphere,4*5*5);if(theme<2){use(programs.fuji);drawMesh(meshes.fuji);}}const n=Math.floor(density*(weather===2?1300:weather===1?1500:900));if(n){use(programs.petal);drawMesh(meshes[THEME.petal??'petal'],n);}}};
  for(let i=0;i<4;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
  shadowPass=true;gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFbo);gl.viewport(0,0,SHADOW,SHADOW);gl.clear(gl.DEPTH_BUFFER_BIT);scene();
  shadowPass=false;gl.bindFramebuffer(gl.FRAMEBUFFER,gFbo);gl.viewport(0,0,W,H);for(const i of[0,1])gl.clearBufferfv(gl.COLOR,i,[0,0,0,0]);gl.clear(gl.DEPTH_BUFFER_BIT);scene();
  gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(emptyVao);
  const screen=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);use(prog);inputs.forEach(([n,t],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u(n),i);});gl.drawArrays(gl.TRIANGLES,0,3);};
- screen(shadings[theme],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uShadow',shadowTex]]);for(let i=0;i<3;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
+ screen(shadingFor(theme),sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uShadow',shadowTex]]);for(let i=0;i<3;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  // The glow reads blurred copies of the picture, so only the glowing themes pay for them.
- gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sheetTex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,theme>1?gl.LINEAR_MIPMAP_NEAREST:gl.LINEAR);if(theme>1)gl.generateMipmap(gl.TEXTURE_2D);
- screen(printings[theme],null,canvas.width,canvas.height,[['uSheet',sheetTex]]);}
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sheetTex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,THEME.glow?gl.LINEAR_MIPMAP_NEAREST:gl.LINEAR);if(THEME.glow)gl.generateMipmap(gl.TEXTURE_2D);
+ screen(printings[THEME.print??theme],null,canvas.width,canvas.height,[['uSheet',sheetTex]]);}
 // ---------- loading, playback and controls ----------
 let audio=null,buffer=null,source=null,volume=null,origin=0,paused=0,muted=false;const position=()=>paused??Math.min(song?.duration??0,Math.max(0,audio.currentTime-origin));
 async function loadSong(bytes,title){stopSource();ears.song=null;$('waiting').hidden=true;paused=0;song=null;$('start').hidden=false;$('start').disabled=true;$('start').textContent='Listening to the song...';await new Promise(r=>setTimeout(r,60));
@@ -579,7 +594,7 @@ const setMode=m=>{mode=m;modeButton.textContent=m?'Live: hears it as you do':'Kn
 function buildBar(){bar.replaceChildren();const live=isLive(),scrub=document.createElement('div');scrub.id='scrub';for(const d of live?[]:song.drops){const s=document.createElement('i');s.style.left=song.barTime(d.start)/song.duration*100+'%';s.style.width=(d.end-d.start)*song.bar/song.duration*100+'%';scrub.append(s);}head=document.createElement('b');scrub.append(head);scrub.onclick=e=>{const r=scrub.getBoundingClientRect();seek((e.clientX-r.left)/r.width*song.duration)};nowLabel=document.createElement('div');nowLabel.id='now';bar.append(nowLabel);if(!live)bar.append(scrub);
  const add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{fn(b);b.blur();wake()};bar.append(b);return b;},gap=()=>bar.append(document.createElement('span'));
  if(!live){if(ears.connected)add('Listen to the speakers',goLive);add('Start',()=>seek(0));song.drops.forEach((d,i)=>add(`Before drop ${i+1}`,()=>seek(song.barTime(d.start-(i?5:9)))));gap();}const pick=document.createElement('select');pick.title='Trigger an event now';pick.append(new Option('Trigger an event...',''));for(const[kind,title]of[['calm','Verse'],['build','Build-up'],['drop','Drop']]){const g=document.createElement('optgroup');g.label=title;for(const n of scenesOf(kind))g.append(new Option(SCENES[n].label,n));pick.append(g);}pick.onchange=()=>{if(pick.value)forceScene(pick.value);pick.value='';pick.blur();wake()};bar.append(pick);add('Shuffle events',reroll);gap();if(!live){modeButton=add('',()=>setMode(1-mode));gap();}themeButtons=THEMES.map((p,i)=>add(p.name,()=>setTheme(i)));gap();paletteButtons=THEME.palettes.map((p,i)=>add(`${i+1} ${p.name}`,()=>setPalette(i)));if(!live){gap();add(muted?'Unmute':'Mute',b=>{muted=!muted;if(volume)volume.gain.value=muted?0:.7;b.textContent=muted?'Unmute':'Mute'});setMode(mode);}setPalette(palette);themeButtons.forEach((b,j)=>b.setAttribute('aria-pressed',theme===j));}
-function setTheme(i){theme=i;THEME=THEMES[i];SCENES=THEME.scenes;palette=0;forced=[];if(song){if(isLive())plans[1].deal(seed);else replan();buildBar();}}
+function setTheme(i){theme=i;THEME=THEMES[i];buildModels(THEME.name);SCENES=THEME.scenes;palette=0;forced=[];if(song){if(isLive())plans[1].deal(seed);else replan();buildBar();}}
 // Live from the speakers, when the page is opened by the listener program.
 function goLive(){stopSource();paused=0;$('start').hidden=true;song=startLiveSong();mode=1;forced=[];seed=1+Math.floor(Math.random()*9999);replan();buildBar();wake();showWaiting();}
 function showWaiting(){if(!isLive()){if(!song&&hearsMusic())goLive();return;}$('waiting').hidden=ears.time>0||hearsMusic();$('waiting').textContent=ears.connected!==false?'Play some music and the world starts':'The listener has stopped. Open the visualizer again with play.sh';}

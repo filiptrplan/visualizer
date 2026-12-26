@@ -1,4 +1,5 @@
 // Deep space: models and events. Materials 36 hull, 37 plant, 38 planet, 39 void, 41 hot disc; 31-33 glow.
+modelWorld='Deep space';
 Object.assign(M,{hull:36,plant:37,planet:38,void:39,disc:41});
 const annulus=(b,r0,r1,mat,n=64)=>b.surface(n,4,mat,(u,v)=>{const a=u*TAU,r=r0+(r1-r0)*v;return[r*Math.cos(a),r*Math.sin(a),0]},()=>[0,0,9]);
 build('alienTree',b=>{b.tube([[0,-.3,0],[.12,.6,.05],[-.10,1.4,-.05],[.05,2.0,0]],[.13,.09,.07,.05],5,6);b.blob([.05,2.15,0],[.40,.46,.40],M.leaf,10,8);for(const[x,y,z,r]of[[.55,1.3,.2,.22],[-.5,1.65,-.2,.26],[-.1,.95,.45,.16]]){b.tube([[0,y-.4,0],[x,y-.1,z]],[.05,.03],5,4);b.blob([x,y,z],[r,r,r],M.neonB,8,6);}});

@@ -1,4 +1,5 @@
 // Greek myth: models and events. Materials 23 marble, 24 gold, 25 terracotta.
+modelWorld='Greek myth';
 Object.assign(M,{marble:23,gold:24,clay:25});
 const lathe=(b,mat,n,points,wob=()=>1)=>b.surface(n,(points.length-1)*2,mat,(u,v)=>{const k=v*(points.length-1),i=Math.min(points.length-2,Math.floor(k)),f=k-i,[r0,y0]=points[i],[r1,y1]=points[i+1],a=u*TAU,r=(r0+(r1-r0)*f)*wob(a);return[r*Math.cos(a),y0+(y1-y0)*f,r*Math.sin(a)]},(u,v)=>{const k=v*(points.length-1),i=Math.min(points.length-2,Math.floor(k));return[0,(points[i][1]+points[i+1][1])/2-.01,0]});
 const pillar=(b,x,z,h,r)=>{b.box([x,.4,z],[r*1.5,.5,r*1.5],M.marble);b.surface(40,3,M.marble,(u,v)=>{const a=u*TAU,q=r*(1-.17*v)*(1+.055*Math.cos(a*14));return[x+q*Math.cos(a),.8+v*(h-2),z+q*Math.sin(a)]},(u,v)=>[x,.8+v*(h-2),z]);b.blob([x,h-1,z],[r*1.35,.55,r*1.35],M.marble,14,6);b.box([x,h-.35,z],[r*1.5,.38,r*1.5],M.marble);};
