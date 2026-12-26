@@ -29,5 +29,6 @@ const THEMES=[
  DINO_WORLD,
  CLOCKWORK_WORLD,
  POPUP_WORLD,
+ COMPUTER_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
