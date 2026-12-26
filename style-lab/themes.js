@@ -28,5 +28,6 @@ const THEMES=[
  SOUND_WORLD,
  DINO_WORLD,
  CLOCKWORK_WORLD,
+ POPUP_WORLD,
 ];
 let theme=0,THEME=THEMES[0];buildWhenIdle();
