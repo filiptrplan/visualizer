@@ -114,6 +114,17 @@ Benchmark: `node style-lab/bench-world.mjs scale=S frames=5 passes=1`
   - City med GPU: `8.51 → 7.74 ms` (-9%), worst `9.95 → 8.85 ms`
   - Space med GPU: `3.54 → 2.65 ms` (-25%), `ringWorld` `5.27 → 4.34 ms`
 
+### 5. Two-pass `shadeCity` SSR + City `inkEdge` skip on neons/far (`world.html`)
+- Split `shadeCity` into primary shading (`sheet2Fbo`) + dedicated wet-surface SSR pass (`citySSR` -> `sheetFbo`) that reads already-shaded pixels from `sheet2Tex` on SSR hit instead of re-evaluating `surfaceAt()` inside the 20-step raymarch loop (eliminates shader bloat and warp divergence).
+- Skipped `inkEdge()` in `shadeCity` on emissive neon tubes (`m == 31..33`) and far pixels (`t >= 160`) when `on == 1`.
+- Reverted an attempted split of `inkEdge()` for sky pixels: deferring `posAt()` behind a branch serialized `norAt`/`posAt` fetches and regressed Japan/Greek `shade` by ~0.11 ms at 1.5x.
+- Visual check: City SSIM 0.9932 (PSNR 45.1 dB) vs single-pass SSR.
+- **Scale 1.0 (uncontended)**:
+  - City med GPU: `4.01 → 3.54 ms` (-12%), `shade` `2.38 → 2.04 ms`, worst GPU `4.75 → 4.18 ms`
+- **Scale 1.5 (uncontended)**:
+  - City med GPU: `7.74 → 7.31 ms` (-6%), `shade` `5.03 → 4.66 ms`, worst GPU `8.85 → 8.55 ms`
+
+
 
 
 

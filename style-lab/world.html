@@ -325,17 +325,40 @@ vec3 surfaceAt(vec4 P,vec4 N,vec3 rd,float t){float m=floor(N.w);vec3 p=P.xyz,n=
  // Living things are projected holograms: thin, flickering, cut by scan lines close up.
  vec3 k=mix(uPal[1],m==10.||m==21.?uPal[7]:vec3(.7,.85,1.),m==10.?.8:.25);float scan=.72+.28*noise(vec2(p.y*.5-uTime*3.,uTime*2.));return k*(.16+.75*fr+.18*max(n.y,0.))*scan*(.85+.4*uKick)+skyAt(rd)*.25;}
 void main(){vec2 f=gl_FragCoord.xy;ivec2 i=ivec2(f);vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal)),col;int w=int(max(1.,floor(uRes.y/800.)));float t=max(distance(P.xyz,uCam),.1);
- if(m<.5)col=skyAt(rd)*mix(.30,1.,stampMask(B_SKY,f));
- else{vec3 p=P.xyz;col=surfaceAt(P,N,rd,t);bool wet=m==2.||(m==1.&&abs(p.x-path(p.z))<11.3);
-  // Wet ground: puddles are mirrors, the asphalt between them only shines.
-  if(wet&&uCurl<.01){float puddle=m==2.?1.:smoothstep(.44,.60,noise(p.xz*vec2(.24,.10))+.18*noise(p.xz*.9));float ruf=m==2.?.07:mix(.20,.018,puddle);vec3 n=normalize(N.xyz+vec3(noise(p.xz*2.3+uTime*.6)-.5,0.,noise(p.xz*1.9-uTime*.5)-.5)*ruf);vec3 r=reflect(rd,n);r.y=abs(r.y);vec3 pV=(p-uCam)*uView,rV=r*uView;vec2 proj=vec2(uFocal*uRes.y/uRes.x,uFocal)*.5;vec3 c=vec3(0.);bool hit=false;float s=.7;
-   for(int k=0;k<20;k++){vec3 q=pV+rV*s;if(q.z<.5)break;vec2 u=q.xy/q.z*proj+.5;if(any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;ivec2 j=ivec2(u*uRes);vec4 N2=norAt(j);if(N2.w>.5&&floor(N2.w)!=2.&&!particle(N2.w)){vec4 P2=posAt(j);float t2=distance(P2.xyz,uCam),gap=length(q)-t2;if(gap>0.&&gap<s*.45+2.){c=mix(surfaceAt(P2,N2,r,t2),smog(.05),1.-exp(-t2*.0075));hit=true;break;}}s*=1.30;}
-   if(!hit)c=skyAt(r);
-   float fr=mix(.12,1.,pow(1.-abs(dot(rd,N.xyz)),2.5));col=col*mix(1.,.45,puddle)+c*fr*mix(.45,1.,puddle);}
-  float crease=particle(N.w)||m==1.||m==2.?0.:inkEdge(i,P,N,t,w);if(m<31.||m>33.)col*=1.-.45*crease*smoothstep(160.,30.,t);
-  int b=m==1.||m==30.?B_LAND:m==2.?B_SEA:B_GATE;float on=stampMask(b,f);col=mix(mix(uPal[0],smog(.1)*.5,.18)+crease*.30*smoothstep(260.,40.,t)*HAZE,col,on);
-  // Smog, thicker near the street, glowing with whatever light hangs in it.
-  float low=exp(-max(p.y,0.)*.022),fog=1.-exp(-t*mix(.0045,.0100,low));fog*=mix(.45,1.,on);fog*=m==21.||m>=31.&&m<=33.?.55:particle(N.w)?.3:1.;col=mix(col,smog(clamp(rd.y+.05,0.,1.))*(1.+.35*uKick*low),clamp(fog,0.,.95));}
+ if(m<.5){col=skyAt(rd)*mix(.30,1.,stampMask(B_SKY,f));outColor=vec4(col/1.6,0.);return;}
+ vec3 p=P.xyz;col=surfaceAt(P,N,rd,t);bool wet=m==2.||(m==1.&&abs(p.x-path(p.z))<11.3);
+ if(wet&&uCurl<.01){outColor=vec4(col/1.6,1.);return;}
+ int b=m==1.||m==30.?B_LAND:m==2.?B_SEA:B_GATE;float on=stampMask(b,f);
+ float crease=particle(N.w)||m==1.||m==2.?0.:((on<.999&&t<260.)||((m<31.||m>33.)&&t<160.)?inkEdge(i,P,N,t,w):0.);
+ if(m<31.||m>33.)col*=1.-.45*crease*smoothstep(160.,30.,t);
+ col=mix(mix(uPal[0],smog(.1)*.5,.18)+crease*.30*smoothstep(260.,40.,t)*HAZE,col,on);
+ // Smog, thicker near the street, glowing with whatever light hangs in it.
+ float low=exp(-max(p.y,0.)*.022),fog=1.-exp(-t*mix(.0045,.0100,low));fog*=mix(.45,1.,on);fog*=m==21.||m>=31.&&m<=33.?.55:particle(N.w)?.3:1.;col=mix(col,smog(clamp(rd.y+.05,0.,1.))*(1.+.35*uKick*low),clamp(fog,0.,.95));
+ outColor=vec4(col/1.6,0.);}
+</script>
+<script id="shadeCitySSR" type="x">
+#define HAZE uPal[3]
+#define LAMP uPal[8]
+uniform sampler2D uSheet;
+vec3 smog(float y){return mix(HAZE*(.42+.25*uMel),uPal[2]*.9,smoothstep(-.05,.55,y))*(1.-.35*uTension);}
+vec3 skyAt(vec3 r){float y=r.y/max(.12,length(r.xz)),x=atan(r.x,r.z);vec3 c=smog(y);if(y>0.)c*=.80+.45*noise(vec2(x*3.+uTime*.015,y*7.))*smoothstep(0.,.3,y);
+ vec3 S=normalize(vec3(.30,.42,1.));float ds=acos(clamp(dot(r,S),-1.,1.));c+=LAMP*(.10*exp(-ds*5.)+(ds<.075?.22*smoothstep(.075,.055,ds)*(.6+.4*noise(vec2(x*20.,y*30.))):0.));
+ if(y<.62)for(int k=2;k>=0;k--){float maxTop=k==0?.62:k==1?.40:.24;if(y>=maxTop)continue;float f=k==0?13.:k==1?21.:32.,xf=x*f+float(k)*7.3,q=floor(xf),w=abs(xf-q-.5);float h=hash(ivec2(int(q)+400,k+60)),top=maxTop*(.25+h*h);if(y<top&&w<.32+.18*hash(ivec2(int(q),k+5))){c=mix(uPal[5]*.35,smog(y),k==0?.80:k==1?.64:.46);vec2 g=vec2(x*f*9.,y*170.);float z=hash(ivec2(floor(g))+k*90);if(z>.86&&fract(g.x)>.35&&fract(g.y)>.45)c+=mix(LAMP,uPal[1],step(.97,z))*.16;if(w<.05&&y>top-.012)c+=uPal[7]*(.4+.6*step(.5,fract(uTime*.5+h)));break;}}
+ if(y>.05&&y<1.2){vec3 beamC=mix(LAMP,vec3(.8,.9,1.),.6)*(.05+.10*uSnare+.05*uTension)*smoothstep(1.2,.05,y);for(int k=0;k<2;k++){float a=(float(k)-.5)*.7+.35*sin(uTime*(.22+.07*float(k))+float(k)*2.),d=abs(x-a*(.4+y*1.3));c+=beamC*smoothstep(.03+.05*y,0.,d);}}
+ if(uBolt>.25)c+=vec3(.5,.6,.75)*.35*uBolt*smoothstep(0.,.6,y);
+ return c;}
+void main(){vec2 f=gl_FragCoord.xy;ivec2 i=ivec2(f);vec4 s0=texelFetch(uSheet,i,0);
+ if(s0.a<.5){outColor=vec4(s0.rgb,0.);return;}
+ vec4 P=posAt(i),N=norAt(i);float m=floor(N.w);vec3 p=P.xyz,rd=normalize(uView*vec3((2.*f-uRes)/uRes.y,uFocal)),col=s0.rgb*1.6;
+ float t=max(distance(p,uCam),.1);
+ float puddle=m==2.?1.:smoothstep(.44,.60,noise(p.xz*vec2(.24,.10))+.18*noise(p.xz*.9));float ruf=m==2.?.07:mix(.20,.018,puddle);
+ vec3 n=normalize(N.xyz+vec3(noise(p.xz*2.3+uTime*.6)-.5,0.,noise(p.xz*1.9-uTime*.5)-.5)*ruf);vec3 r=reflect(rd,n);r.y=abs(r.y);
+ vec3 pV=(p-uCam)*uView,rV=r*uView;vec2 proj=vec2(uFocal*uRes.y/uRes.x,uFocal)*.5;vec3 c=vec3(0.);bool hit=false;float s=.7;
+ for(int k=0;k<20;k++){vec3 q=pV+rV*s;if(q.z<.5)break;vec2 u=q.xy/q.z*proj+.5;if(any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))break;ivec2 j=ivec2(u*uRes);vec4 N2=norAt(j);if(N2.w>.5&&floor(N2.w)!=2.&&!particle(N2.w)){vec4 P2=posAt(j);float t2=distance(P2.xyz,uCam),gap=length(q)-t2;if(gap>0.&&gap<s*.45+2.){c=texelFetch(uSheet,j,0).rgb*1.6;hit=true;break;}}s*=1.30;}
+ if(!hit)c=skyAt(r);
+ float fr=mix(.12,1.,pow(1.-abs(dot(rd,N.xyz)),2.5));col=col*mix(1.,.45,puddle)+c*fr*mix(.45,1.,puddle);
+ int b=m==1.?B_LAND:B_SEA;float on=stampMask(b,f);col=mix(mix(uPal[0],smog(.1)*.5,.18),col,on);
+ float low=exp(-max(p.y,0.)*.022),fog=1.-exp(-t*mix(.0045,.0100,low));fog*=mix(.45,1.,on);col=mix(col,smog(clamp(rd.y+.05,0.,1.))*(1.+.35*uKick*low),clamp(fog,0.,.95));
  outColor=vec4(col/1.6,0.);}
 </script>
 <script id="shadeSpace" type="x">
@@ -554,15 +577,16 @@ const programs={ground:geometryProgram(['vsGround'],'#define GROUND\n'),wave:geo
 programs.actor=geometryProgram(['vsProp'],'#define KIND 8\n');programs.spine=geometryProgram(['vsSpine']);programs.cave=geometryProgram(['vsCave']);
 ['tree','cloud','crane','boat','torii','pagoda','fuji'].forEach((k,i)=>programs[k]=geometryProgram(['vsProp'],`#define KIND ${i}\n`));
 programs.tower=geometryProgram(['vsProp'],'#define KIND 9\n');programs.petal=geometryProgram(['vsProp'],'#define KIND 7\n');
-const shadings=[screenProgram(['shade','shadeInk']),screenProgram(['shade','shadeInk'],'#define GREEK\n'),screenProgram(['shade','shadeCity']),screenProgram(['shade','shadeSpace'])],bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
+const shadings=[screenProgram(['shade','shadeInk']),screenProgram(['shade','shadeInk'],'#define GREEK\n'),screenProgram(['shade','shadeCity']),screenProgram(['shade','shadeSpace'])],citySSR=screenProgram(['shade','shadeCitySSR']),bloomProg=screenProgram(['bloomFS']),printings=[0,1,2,3].map(k=>screenProgram(['print'],`#define STYLE ${k}\n`)),emptyVao=gl.createVertexArray();
 // ---------- targets ----------
-const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),bloomFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),bloomTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
+const gFbo=gl.createFramebuffer(),sheetFbo=gl.createFramebuffer(),sheet2Fbo=gl.createFramebuffer(),bloomFbo=gl.createFramebuffer(),shadowFbo=gl.createFramebuffer(),gTex=[gl.createTexture(),gl.createTexture()],sheetTex=gl.createTexture(),sheet2Tex=gl.createTexture(),bloomTex=gl.createTexture(),shadowTex=gl.createTexture(),depth=gl.createRenderbuffer(),SHADOW=2048;
 let ceiling=9,scale=1,W=0,H=0,BW=0,BH=0;
 function allocate(tex,fbo,slot,internal,format,type,filter,w,h){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,internal,w,h,0,format,type,null);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);}
 gl.activeTexture(gl.TEXTURE0);allocate(shadowTex,shadowFbo,gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.NEAREST,SHADOW,SHADOW);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
 function resize(){const cw=Math.round(innerWidth*devicePixelRatio),ch=Math.round(innerHeight*devicePixelRatio),w=Math.max(2,Math.round(cw*scale)),h=Math.max(2,Math.round(ch*scale));if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}if(w===W&&h===H)return;W=w;H=h;gl.activeTexture(gl.TEXTURE0);
  gTex.forEach((t,i)=>allocate(t,gFbo,gl.COLOR_ATTACHMENT0+i,i?gl.RGBA16F:gl.RGBA32F,gl.RGBA,i?gl.HALF_FLOAT:gl.FLOAT,gl.NEAREST,W,H));gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,W,H);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
  allocate(sheetTex,sheetFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,W,H);
+ allocate(sheet2Tex,sheet2Fbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.NEAREST,W,H);
  BW=Math.max(2,W>>2);BH=Math.max(2,H>>2);allocate(bloomTex,bloomFbo,gl.COLOR_ATTACHMENT0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,BW,BH);}
 // ---------- rendering one moment of the song ----------
 const LIGHT=norm([.78,.56,.12]),lightRight=norm(cross([0,1,0],LIGHT)),lightUp=cross(LIGHT,lightRight);
@@ -610,7 +634,8 @@ function render(time){resize();const plan=plans[mode],C=plan.cues,{zAt,tAt}=plan
  shadowPass=false;gl.bindFramebuffer(gl.FRAMEBUFFER,gFbo);gl.viewport(0,0,W,H);for(const i of[0,1])gl.clearBufferfv(gl.COLOR,i,[0,0,0,0]);gl.clear(gl.DEPTH_BUFFER_BIT);scene();
  gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(emptyVao);
  const screen=(prog,target,w,h,inputs)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);use(prog);gl.uniform2f(u('uOut'),w,h);inputs.forEach(([n,t],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u(n),i);});gl.drawArrays(gl.TRIANGLES,0,3);};
- screen(shadings[theme],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uShadow',shadowTex]]);for(let i=0;i<3;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
+ if(theme===2&&curl<.01){screen(shadings[2],sheet2Fbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]]]);screen(citySSR,sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uSheet',sheet2Tex]]);}
+ else screen(shadings[theme],sheetFbo,W,H,[['uPos',gTex[0]],['uNor',gTex[1]],['uShadow',shadowTex]]);for(let i=0;i<3;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,null);}
  // The glow reads blurred copies of the picture, so only the glowing themes pay for them.
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sheetTex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,theme>1?gl.LINEAR_MIPMAP_NEAREST:gl.LINEAR);
  if(theme>1){gl.generateMipmap(gl.TEXTURE_2D);screen(bloomProg,bloomFbo,BW,BH,[['uSheet',sheetTex]]);}
