@@ -18,4 +18,5 @@ for f in files + ['world.html']:
     for m in re.finditer(r"^(?:const|let|class|function)\s+(\w+)|^\}?;?const\s+(\w+)", (here / f).read_text(), re.M):
         top[m[1] or m[2]].add(f)
 for k, v in top.items():
-    if len(v) > 1: print('  declared in several files:', k, *sorted(v))
+    if len(v) > 1: print('  declared in several files:', k, *sorted(v)); twice[k] = v
+raise SystemExit(bool(twice))
