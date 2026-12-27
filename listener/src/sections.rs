@@ -45,6 +45,12 @@ pub struct Sections {
     gap_for: f32,
     gap_spent: bool,
     turnaround_armed: f32,
+    /// How long the bass has been back after a build-up, whatever the treble does.
+    bass_back_for: f32,
+    /// Seconds left in which a drop that was cancelled by a short silence may simply resume.
+    may_resume: f32,
+    /// How long the bass has been far below the loudest bass of the song.
+    bassless_for: f32,
 
     // Adaptive song-relative loudness & drop baselines
     song_top_full: f32,
@@ -98,6 +104,9 @@ impl Sections {
             gap_for: 0.0,
             gap_spent: false,
             turnaround_armed: 0.0,
+            bass_back_for: 0.0,
+            may_resume: 0.0,
+            bassless_for: 0.0,
             song_top_full: 28.0,
             song_top_sub: 35.0,
             song_top_top: 10.5,
@@ -381,15 +390,32 @@ impl Sections {
             && drum_rate > 5.5;
         self.lasting = if sustained_drop { self.lasting + dt } else { 0.0 };
 
-        if !self.full && (self.loud_for >= confirm_time || self.lasting > bar * 8.0) {
+        // A dark master has little above 7 kHz even in its drops. After a build-up, bass that comes back
+        // from almost nothing and stays for most of a bar with drums is a drop too. In the first 20 bars it
+        // is more often the verse coming in, and there is nothing louder yet to compare it with.
+        let before = levels.level(SUB, (bar * 5.0).min(heard), (bar * 1.2).min(heard));
+        let bass_back = !self.full
+            && heard > bar * 20.0
+            && self.energy > 0.88
+            && (armed || self.bass_back_for > 0.0)
+            && levels.level(SUB, 0.35, 0.0) > (self.song_top_sub - 5.0).max(37.0)
+            && (before < self.song_top_sub - 9.0 || self.may_resume > 0.0)
+            && drum_rate > 1.5;
+        self.bass_back_for = if bass_back { self.bass_back_for + dt } else { (self.bass_back_for - dt * 2.0).max(0.0) };
+        self.may_resume = (self.may_resume - dt).max(0.0);
+        let bass_landed = self.bass_back_for > if self.may_resume > 0.0 { bar * 0.3 } else { bar * 0.6 };
+
+        if !self.full && (self.loud_for >= confirm_time || self.lasting > bar * 8.0 || bass_landed) {
             self.full = true;
             self.drop_now = true;
-            self.event_delay = if self.loud_for >= confirm_time { confirm_time + 0.05 } else { 0.0 };
+            self.event_delay = if self.loud_for >= confirm_time { confirm_time + 0.05 } else if bass_landed { bar * 0.6 } else { 0.0 };
+            self.bass_back_for = 0.0;
             self.drop_impact = 1.0;
             self.full_for = 0.0;
             self.calm_for = 0.0;
             self.fakeout_for = 0.0;
             self.sub_low_for = 0.0;
+            self.bassless_for = 0.0;
             self.since_switch = 0.0;
             self.turnaround_armed = 0.0;
             self.build_tension = 0.0;
@@ -419,11 +445,20 @@ impl Sections {
                     self.loud_for = 0.0;
                     self.fakeout_for = 0.0;
                     self.pre_drop = 0.9;
+                    self.may_resume = bar * 4.0;
                     self.build_memory = 0.85;
                     return;
                 }
             } else {
                 self.fakeout_for = 0.0;
+            }
+
+            // A crash or a loud chord without bass under it was no drop. Leaving now also keeps its level from being learned as normal.
+            if self.full_for >= 1.6 && self.full_for < 1.6 + 2.0 * dt && levels.level(SUB, 1.3, 0.0) < 33.0 {
+                self.full = false;
+                self.loud_for = 0.0;
+                self.lasting = 0.0;
+                return;
             }
 
             // Learn this drop's true steady-state energy during 1.6s..4.0s (after initial crash cymbal decays!).
@@ -482,6 +517,8 @@ impl Sections {
 
                 // A 1-bar sub turnaround keeps top-end/drums alive; require sub-only loss to last > 2.5 bars!
                 let sub_gone = short_sub < self.drop_sub - 7.5;
+                let bassless = levels.level(SUB, bar.min(self.full_for), 0.0) < self.song_top_sub - 13.0;
+                self.bassless_for = if bassless { self.bassless_for + dt } else { 0.0 };
                 self.sub_low_for = if sub_gone { self.sub_low_for + dt } else { 0.0 };
 
                 let top_dropped = short_top < self.drop_top - 4.2;
@@ -489,7 +526,7 @@ impl Sections {
                 let drums_stopped = drum_rate < 0.45 && short_full < self.drop_full - 2.5;
                 let pre_drop_cut = fast_full < self.drop_full - 12.0 && fast_sub < 20.0;
 
-                let calm = dropped_overall || top_dropped || drums_stopped || self.sub_low_for > bar * 2.5;
+                let calm = dropped_overall || top_dropped || drums_stopped || self.sub_low_for > bar * 2.5 || self.bassless_for > bar * 1.5;
                 self.calm_for = if calm { self.calm_for + dt } else { 0.0 };
                 if self.calm_for > (bar * 0.85).max(0.9) || (pre_drop_cut && self.calm_for > 0.35) {
                     self.full = false;

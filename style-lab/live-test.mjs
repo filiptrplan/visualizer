@@ -1,8 +1,8 @@
 // Tests live mode without making a sound: the real listener analyses a song offline, and its reports
-// are played to the live page at normal speed. Usage: live-test.mjs [theme=N] [seconds=S] [travel] START...
+// are played to the live page at normal speed. Usage: live-test.mjs [theme=N] [seconds=S] [song=FILE] [travel] START...
 import{createServer}from'http';import{readFileSync,mkdtempSync,rmSync,writeFileSync}from'fs';import{execSync,spawn}from'child_process';import path from'path';
 const here=import.meta.dirname,args=process.argv.slice(2),opt=(k,d)=>+(args.find(a=>a.startsWith(k+'='))?.split('=')[1]??d),theme=opt('theme',0),seconds=opt('seconds',38),starts=args.filter(a=>/^\d+$/.test(a)).map(Number);
-const lines=execSync(`ffmpeg -v error -i "${here}/../songs/distance-buunshin-remix.mp3" -f f32le -ac 2 -ar 48000 - | "${here}/../listener/target/release/listener" --offline`,{maxBuffer:1<<30}).toString().trim().split('\n');
+const lines=execSync(`ffmpeg -v error -i "$SONG" -f f32le -ac 2 -ar 48000 - | "${here}/../listener/target/release/listener" --offline`,{maxBuffer:1<<30,env:{...process.env,SONG:args.find(a=>a.startsWith('song='))?.slice(5)??here+'/../songs/distance-buunshin-remix.mp3'}}).toString().trim().split('\n');
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),types={'.html':'text/html','.js':'text/javascript'};
 async function run(start,index){let begin=0;const server=createServer((q,a)=>{const p=q.url.split('?')[0];if(p==='/listen'){a.writeHead(200,{'Content-Type':'text/event-stream'});a.write('retry: 1000\n\n');begin||=performance.now();let i=Math.floor((performance.now()-begin)/10);const t=setInterval(()=>{const n=Math.floor((performance.now()-begin)/10);for(;i<n;i++)a.write(`data: ${lines[start*100+i]??lines.at(-1)}\n\n`);},5);q.on('close',()=>clearInterval(t));return;}
   try{const f=path.join(here,path.normalize(p==='/'?'world.html':p));const body=readFileSync(f);a.writeHead(200,{'Content-Type':types[path.extname(f)]??'application/octet-stream'});a.end(body);}catch{a.writeHead(404);a.end();}});

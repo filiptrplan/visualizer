@@ -115,3 +115,13 @@ node listener/eval.mjs --detail
 - **Unannounced drop on top of already-loud heavy sub (`neuro_heavy_sub`)**: With sub+Reese already blasting from bar 0 and no build-up or silence gap, raising `unannounced_impact` strictness to prevent false drops on soft verses (`dnb_174_standard` bar 8, `real_distance` bar 20) caused `neuro_heavy_sub`'s bar 8 drum entry to fall just under the jump threshold.
 - **Tighter switch-up spacing (`7.5` bars)**: Raising minimum switch-up spacing eliminated noisy mid-drop re-triggers (lifting `real_distance` DownF1 from 27% -> 41%), at the cost of missing one of the two switch-ups on `real_distance` (1/2 instead of 2/2).
 - **Only one real song available locally**: `~/Music` was empty, so real-world verification used `songs/distance-buunshin-remix.mp3` (normal and -15 dB) alongside the 8 diverse synthetic tracks. Live PipeWire capture and browser rendering were not run (audio output and user's running browser/listener left untouched).
+
+## Drops without treble, and treble without a drop
+
+Tested on two more real songs (Baddadan, Timber), which showed three mistakes the first test song hid:
+
+- A loud moment without bass could start a drop, whose bassless level was then learned as normal. A drop with no bass after 1.6 s is now cancelled.
+- Every drop needed energy above 7 kHz. After a build-up, bass that comes back from almost nothing and stays for most of a bar is now enough (not in the first 20 bars, where it is usually the verse).
+- A drop is left after a bar and a half without bass, and a drop cancelled by a short silence may resume.
+
+Still wrong: Timber's bassless verse (about 84 to 96 s) counts as a drop, and Baddadan's first one starts at 44 s with the drums, not at 68 s with the bass.
