@@ -4,3 +4,6 @@ songs/*
 # Rendered test images
 style-lab/shots/*
 !style-lab/shots/.gitkeep
+
+# Output of nix build
+/result

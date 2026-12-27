@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Opens the visualizer in its own window, listening to whatever the speakers play.
 # With --file it opens without the listener and plays the test song instead.
+# The nix package sets VISUALIZER_LISTENER to a listener that is already built.
 here=$(cd "$(dirname "$0")" && pwd)
 url="file://$here/world.html"
 if [ "$1" = --file ]; then shift; else
   listener=$here/../listener
   build() { cargo build --release --quiet --manifest-path "$listener/Cargo.toml"; }
-  program=$listener/target/release/listener
-  if [ ! -x "$program" ] || [ -n "$(find "$listener/src" "$listener/Cargo.toml" -newer "$program" -print -quit)" ]; then
+  program=${VISUALIZER_LISTENER:-$listener/target/release/listener}
+  if [ -z "$VISUALIZER_LISTENER" ] && { [ ! -x "$program" ] || [ -n "$(find "$listener/src" "$listener/Cargo.toml" -newer "$program" -print -quit)" ]; }; then
     echo "Building the listener..."
     # Falls back to nix when the installed cargo doesn't run.
     if cargo --version >/dev/null 2>&1; then build; else

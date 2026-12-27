@@ -1,7 +1,7 @@
 //! Hears whatever the speakers play, from any player, and streams it to the visualizer page.
 //!
-//!   listener [--port N] [--sink NAME]   serve the page and listen to the speakers
-//!   listener --offline                  read raw samples from stdin, print what is heard as JSON lines
+//!   listener [--port N] [--sink NAME] [--root DIR]   serve the page (from DIR instead of this repo) and listen to the speakers
+//!   listener --offline                                read raw samples from stdin, print what is heard as JSON lines
 //!
 //! Samples are 48 kHz stereo 32-bit floats.
 
@@ -19,7 +19,7 @@ use spectrum::HOP;
 use std::io::{BufWriter, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -39,7 +39,11 @@ fn main() -> std::io::Result<()> {
             let _ = out.write_all(line.as_bytes());
         });
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().canonicalize()?;
+    let root = match option("--root") {
+        Some(root) => PathBuf::from(root),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf(),
+    }
+    .canonicalize()?;
     let port = option("--port").and_then(|p| p.parse().ok()).unwrap_or(0);
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     println!("http://127.0.0.1:{}/style-lab/world.html", listener.local_addr()?.port());

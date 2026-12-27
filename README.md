@@ -23,6 +23,12 @@ cd visualizer
 
 The first run builds the listener with cargo, then a window opens. Put some music on.
 
+With Nix you only need PipeWire running:
+
+```sh
+nix run github:filiptrplan/visualizer
+```
+
 Press `t` for the next world, `T` for the previous one and `w` for a random one.
 
 Built with Rust (listening to the music) and WebGL (drawing the worlds).
