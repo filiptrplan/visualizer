@@ -16,7 +16,7 @@ mod spectrum;
 use hearing::{Heard, Hearing};
 use server::Windows;
 use spectrum::HOP;
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -51,6 +51,8 @@ fn main() -> std::io::Result<()> {
     let windows = Windows::new();
     let (to_page, sink) = (windows.clone(), option("--sink"));
     std::thread::spawn(move || listen_to_speakers(sink, to_page));
+    let to_page = windows.clone();
+    std::thread::spawn(move || follow_players(to_page));
     let for_server = windows.clone();
     std::thread::spawn(move || server::serve(listener, root, for_server));
     while windows.check() < LINGER {
@@ -84,6 +86,28 @@ fn listen_to_speakers(sink: Option<String>, windows: Windows) {
             Err(error) => eprintln!("could not start pw-record: {error}"),
         }
         std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Passes on what music players announce over D-Bus (MPRIS), so the page knows when the next song starts.
+/// Without busctl the page only has silences to go by.
+fn follow_players(windows: Windows) {
+    let announcements = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+    loop {
+        let mut command = Command::new("busctl");
+        command.args(["--user", "--json=short", "--match", announcements, "monitor"]);
+        stop_with_parent(&mut command);
+        match command.stdout(Stdio::piped()).stdin(Stdio::null()).spawn() {
+            Ok(mut monitor) => {
+                for line in BufReader::new(monitor.stdout.take().unwrap()).lines().map_while(Result::ok) {
+                    windows.send(format!("event: player\ndata: {line}\n\n"));
+                }
+                let _ = monitor.kill();
+                let _ = monitor.wait();
+            }
+            Err(error) => return eprintln!("could not start busctl, so players can't tell when a song changes: {error}"),
+        }
+        std::thread::sleep(Duration::from_secs(5));
     }
 }
 

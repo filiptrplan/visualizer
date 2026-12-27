@@ -8,6 +8,7 @@
   chromium,
   coreutils,
   pipewire,
+  systemd,
   util-linux,
 }:
 
@@ -44,7 +45,7 @@ rustPlatform.buildRustPackage {
     mv $out/bin/listener $out/libexec/listener
     wrapProgram $out/libexec/listener \
       --add-flags "--root $share" \
-      --prefix PATH : ${lib.makeBinPath [ pipewire ]}
+      --prefix PATH : ${lib.makeBinPath [ pipewire systemd ]}
     chmod +x $share/style-lab/play.sh
     patchShebangs --host $share/style-lab/play.sh
     makeWrapper $share/style-lab/play.sh $out/bin/visualizer \

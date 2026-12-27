@@ -29,6 +29,6 @@ With Nix you only need PipeWire running:
 nix run github:filiptrplan/visualizer
 ```
 
-Press `t` for the next world, `T` for the previous one and `w` for a random one.
+Press `t` for the next world, `T` for the previous one and `w` for a random one. Press `a` for auto mode: every new song gets another world in a random colour.
 
 Built with Rust (listening to the music) and WebGL (drawing the worlds).

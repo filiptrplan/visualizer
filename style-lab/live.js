@@ -183,7 +183,26 @@ function advanceLive(plan, seconds) {
   while (plan.steps / CUE_RATE <= ears.time) plan.step(heard);
   return ears.time;
 }
+// Notices when another song starts. Players say so themselves; if none does, a silence between songs has to do.
+const songWatch = { titles: new Map(), title: null, changedAt: null, wasPlaying: false };
+// Players send their details in bursts, so a change counts once it has settled.
+const SONG_SETTLE = 1000;
+function takePlayerNews(message) {
+  const [about, changed] = message.payload?.data ?? [], title = changed?.Metadata?.data?.['xesam:title']?.data;
+  if (about !== 'org.mpris.MediaPlayer2.Player' || !title || songWatch.titles.get(message.sender) === title) return;
+  songWatch.titles.set(message.sender, title);
+  // Spotify announces itself twice, under two names.
+  if (title !== songWatch.title) { songWatch.title = title; songWatch.changedAt = performance.now(); }
+}
+// True once for each new song, as soon as it can be heard.
+function newSongStarted() {
+  const playing = hearsMusic(), resumed = playing && !songWatch.wasPlaying; songWatch.wasPlaying = playing;
+  if (resumed && !songWatch.titles.size && ears.time > 5 && ears.heard) songWatch.changedAt ??= performance.now();
+  if (!playing || songWatch.changedAt === null || performance.now() - songWatch.changedAt < SONG_SETTLE) return false;
+  songWatch.changedAt = null; return true;
+}
 function connectToListener(onChange) {
   const stream = new EventSource('/listen'); stream.onopen = () => { ears.connected = true; onChange(); }; stream.onerror = () => { ears.connected = false; onChange(); };
+  stream.addEventListener('player', e => takePlayerNews(JSON.parse(e.data)));
   let had = false; stream.onmessage = e => { takeHeard(JSON.parse(e.data)); if (ears.heard.music !== had) { had = ears.heard.music; onChange(); } };
 }
